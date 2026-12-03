@@ -169,7 +169,7 @@ test("setup-only mode rejects financial operations before signing or submission"
 test("setup sends only a fixed request and obtains the current token each time", async () => {
   const setups: unknown[]=[];let tokens=0;
   const client=createShieldTxClient({nsAddress:bs58.encode(root),getAccessToken:async()=>"token-"+(++tokens),signBytes:async()=>{throw new Error("Setup must not sign");},fetch:async(url,init)=>{
-    expect(String(url)).toEndWith("/setup");expect(new Headers(init?.headers).get("authorization")).toBe("Bearer token-"+tokens);
+    expect(String(url)).toEndWith("/_dangerous/setup");expect(new Headers(init?.headers).get("authorization")).toBe("Bearer token-"+tokens);
     setups.push(JSON.parse(String(init?.body)));return Response.json({ready:true});
   }});
   const requestId=crypto.randomUUID();await client.setup(2,requestId);await client.setup(2,requestId);

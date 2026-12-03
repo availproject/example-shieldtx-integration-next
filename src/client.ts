@@ -257,7 +257,7 @@ export function createShieldTxClient(options: Options) {
     /** Initial setup is called by connect(); reuse requestId if you retry it yourself. */
     async setup(walletCount = 2, requestId: string = crypto.randomUUID()) {
       return api(
-        "/setup",
+        "/_dangerous/setup",
         setupSchema.parse({ nsAddress: options.nsAddress, walletCount, requestId }),
       );
     },

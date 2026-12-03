@@ -166,7 +166,7 @@ export function useShieldTx() {
       const key = "shieldtx-initial-setup:" + value.account.connection.accountId;
       const requestId = localStorage.getItem(key) ?? crypto.randomUUID();
       localStorage.setItem(key, requestId);
-      await api("/setup", {
+      await api("/_dangerous/setup", {
         nsAddress: bs58.encode(raw(value.account.nsRoot, 32)),
         requestId,
         walletCount: 2,
