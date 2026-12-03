@@ -100,8 +100,6 @@ export function App() {
     direction: "long",
     marginUsdc: "5",
     leverage: 2,
-    tpPx: "",
-    slPx: "",
   });
 
   // Refresh once after an action; ignore results if the user changed while it was running.
@@ -399,7 +397,7 @@ export function App() {
           <section>
             <div className="section-heading">
               <h2>02 / Open a shielded position</h2>
-              <span>Isolated · IOC · TP/SL required</span>
+              <span>Isolated · IOC · TP/SL optional</span>
             </div>
             <form
               onSubmit={(e) => {
@@ -480,19 +478,17 @@ export function App() {
                   <label>
                     Take-profit price
                     <input
-                      value={order.tpPx}
-                      onChange={(e) => setOrder({ ...order, tpPx: e.target.value })}
+                      value={order.tpPx ?? ""}
+                      onChange={(e) => setOrder({ ...order, tpPx: e.target.value || undefined })}
                       inputMode="decimal"
-                      required
                     />
                   </label>
                   <label>
                     Stop-loss price
                     <input
-                      value={order.slPx}
-                      onChange={(e) => setOrder({ ...order, slPx: e.target.value })}
+                      value={order.slPx ?? ""}
+                      onChange={(e) => setOrder({ ...order, slPx: e.target.value || undefined })}
                       inputMode="decimal"
-                      required
                     />
                   </label>
                 </div>

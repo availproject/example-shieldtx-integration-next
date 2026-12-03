@@ -414,8 +414,8 @@ export function createShieldTxClient(options: Options) {
           sizeUsd: formatUnits(notional, 6),
           ...(order.limitPx ? { limitPx: order.limitPx } : {}),
           ...(order.isCross ? { isCross: true } : {}),
-          tpPx: order.tpPx,
-          slPx: order.slPx,
+          ...(order.tpPx ? { tpPx: order.tpPx } : {}),
+          ...(order.slPx ? { slPx: order.slPx } : {}),
           nsOwnerAccount: hex(root),
           sequencerReadAuthTokenHex: hex(read.token),
           sequencerSignedIntent: {

@@ -2252,8 +2252,6 @@
           "direction",
           "leverage",
           "sizeUsd",
-          "tpPx",
-          "slPx",
           "nsOwnerAccount",
           "sequencerReadAuthTokenHex",
           "sequencerSignedIntent"

@@ -99,8 +99,9 @@ export const orderSchema = z
     limitPx: positive.optional(),
     /** Cross margin; omit (or false) for isolated. */
     isCross: z.boolean().optional(),
-    tpPx: positive,
-    slPx: positive,
+    /** Optional take-profit and stop-loss triggers. */
+    tpPx: positive.optional(),
+    slPx: positive.optional(),
   })
   .strict();
 
