@@ -519,6 +519,18 @@ export function App() {
                     ? "Retry same open (same ID)"
                     : "Sign funding intent & open"}
               </button>
+              {pending.current && !busy && (
+                // Safe to discard: a new open is refused while any earlier trade is still funding.
+                <button
+                  type="button"
+                  onClick={() => {
+                    pending.current = null;
+                    setOrder({ ...order });
+                  }}
+                >
+                  Discard and edit order
+                </button>
+              )}
             </form>
           </section>
           <section>
