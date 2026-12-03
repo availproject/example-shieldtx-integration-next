@@ -145,11 +145,16 @@ export function createShieldTxClient(options: Options) {
   }
   const withdrawalsBase = options.withdrawalsUrl ?? base.replace(/\/shieldtx$/, "/withdrawals");
 
-  // Open withdrawal routes take no partner token: the sequencer is the authority.
+  // Withdrawal routes take the user's token to rate limit per user; the sequencer stays the authority.
   async function withdrawalsApi(path: string, body?: unknown): Promise<unknown> {
+    const token = await options.getAccessToken();
+    if (!token) throw new Error("Sign in first");
     const response = await fetcher(withdrawalsBase + path, {
       method: body === undefined ? "GET" : "POST",
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(60_000),
     });

@@ -44,7 +44,7 @@
     },
     {
       "name": "Withdrawals",
-      "description": "Unauthenticated, partner-agnostic unshield relay and claim data. The sequencer verifies every signature and read token. Served under /api/withdrawals, not /api/shieldtx."
+      "description": "Partner-agnostic unshield relay and claim data. Each call needs a partner or ShieldTX Privy access token and spends that user's budget; the sequencer verifies every signature and read token. Served under /api/withdrawals, not /api/shieldtx."
     }
   ],
   "security": [
@@ -1223,7 +1223,7 @@
         "tags": [
           "Withdrawals"
         ],
-        "security": [],
+        "security": [{ "PartnerAccessToken": [] }, { "ShieldTxAccessToken": [] }],
         "description": "Burns the input notes and queues an L1 withdrawal of `amount` to `l1_recipient`; any remainder stays shielded as a change note. Sent to the sequencer once and never retried. HTTP 502 UNSHIELD_UNCONFIRMED is ambiguous: check history before signing again (resending the same body is harmless). The withdrawal becomes claimable after the next proven batch, typically up to about two hours.",
         "requestBody": {
           "required": true,
@@ -1286,7 +1286,7 @@
         "tags": [
           "Withdrawals"
         ],
-        "security": [],
+        "security": [{ "PartnerAccessToken": [] }, { "ShieldTxAccessToken": [] }],
         "description": "Returns one page (up to 10) of the owner's unshields, oldest first; an empty page ends the list. Advance startingIndex by the number of records received. HTTP 409 READ_TOKEN_REJECTED means the read token expired and must be signed again. Rate-limited per owner.",
         "requestBody": {
           "required": true,
@@ -1349,7 +1349,7 @@
         "tags": [
           "Withdrawals"
         ],
-        "security": [],
+        "security": [{ "PartnerAccessToken": [] }, { "ShieldTxAccessToken": [] }],
         "description": "Inclusion proof for a claimable withdrawal. Check that `leaf` equals the withdrawal id, then call Vault.unshield((asset, amount, nullifiers, recipient), batchNumber, index, proof) from any Arbitrum wallet; funds go to the recipient.",
         "parameters": [
           {

@@ -30,8 +30,7 @@ function harness(routes: (path: string, init?: RequestInit) => Response) {
     fetch: async (url, init) => {
       calls.push({ url: String(url), init });
       if (String(url) === "/api/shieldtx/config") return Response.json(config);
-      // The open withdrawal relay must never receive partner credentials.
-      expect(new Headers(init?.headers).get("authorization")).toBeNull();
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer test-token");
       return routes(String(url).replace("/api/withdrawals", ""), init);
     },
   });
