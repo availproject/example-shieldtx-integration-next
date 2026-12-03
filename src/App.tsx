@@ -9,6 +9,18 @@ import type { Config, Order, Snapshot, Withdrawal } from "./schema";
 
 const short = (s: string) => s.slice(0, 7) + "…" + s.slice(-5);
 
+// Every coordinator GET a partner token can reach; `{…}` parts are filled in by hand.
+const getRoutes = [
+  "/health",
+  "/v1/maintenance",
+  "/api/shieldtx/config",
+  "/api/shieldtx/account",
+  "/api/shieldtx/balance",
+  "/api/shieldtx/orders/{clientOrderId}",
+  "/api/shieldtx/stream",
+  "/api/withdrawals/proof?batchNumber={batch}&indexInBatch={index}",
+];
+
 const phaseLabel: Record<Withdrawal["phase"], string> = {
   enqueued: "Queued for proving",
   proved: "Proved · awaiting L1 batch",
@@ -52,7 +64,37 @@ export function App() {
   const [withdrawRecipient, setWithdrawRecipient] = useState("");
   const [withdrawals, setWithdrawals] = useState<Withdrawal[] | null>(null);
   const [withdrawalsError, setWithdrawalsError] = useState("");
+  const [getPath, setGetPath] = useState("/health");
+  const [getOutput, setGetOutput] = useState("");
+  const getAbort = useRef<AbortController | null>(null);
   const pending = useRef<Order | null>(null);
+
+  // Prints the response as it arrives, so a stream shows each event until Stop.
+  async function sendGet() {
+    if (!client) return;
+    getAbort.current?.abort();
+    const abort = (getAbort.current = new AbortController());
+    setGetOutput("…");
+    try {
+      const response = await client.get(getPath, abort.signal);
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let body = "";
+      for (;;) {
+        const chunk = reader && (await reader.read());
+        if (!chunk || chunk.done) break;
+        body += decoder.decode(chunk.value, { stream: true });
+        setGetOutput(`HTTP ${response.status}\n${body}`);
+      }
+      let pretty = body;
+      try {
+        pretty = JSON.stringify(JSON.parse(body), null, 2);
+      } catch {}
+      setGetOutput(`HTTP ${response.status}\n${pretty}`);
+    } catch (error) {
+      if (!abort.signal.aborted) setGetOutput(error instanceof Error ? error.message : String(error));
+    }
+  }
   const [order, setOrder] = useState<Omit<Order, "clientOrderId">>({
     pair: "ETH-USD",
     direction: "long",
@@ -755,6 +797,34 @@ export function App() {
                 </table>
               </div>
             )}
+          </section>
+          <section>
+            <div className="section-heading">
+              <h2>05 / Coordinator GET routes</h2>
+              <span>Raw responses with this account's token</span>
+            </div>
+            <div className="row">
+              <label>
+                Route
+                <select value={getRoutes.includes(getPath) ? getPath : ""} onChange={(e) => setGetPath(e.target.value)}>
+                  <option value="" disabled>
+                    Custom
+                  </option>
+                  {getRoutes.map((route) => (
+                    <option key={route}>{route}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Path
+                <input value={getPath} onChange={(e) => setGetPath(e.target.value.trim())} spellCheck={false} />
+              </label>
+              <button disabled={!client} onClick={() => void sendGet()}>
+                Send GET
+              </button>
+              <button onClick={() => getAbort.current?.abort()}>Stop</button>
+            </div>
+            {getOutput && <pre className="small table-scroll">{getOutput}</pre>}
           </section>
           <p className="notice" role="status" aria-live="polite">
             {rootError ||

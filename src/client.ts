@@ -241,6 +241,19 @@ export function createShieldTxClient(options: Options) {
     nsPublicKey: hex(root),
     nsAddress: options.nsAddress,
 
+    /** Any coordinator GET, by its path from the coordinator root (e.g. `/health`), with this user's token. Returns the raw response so a stream can be read as it arrives. */
+    async get(path: string, signal?: AbortSignal): Promise<Response> {
+      const token = await options.getAccessToken();
+      if (!token) throw new Error("Sign in first");
+      return fetcher(base.replace(/\/api\/shieldtx$/, "") + path, {
+        headers: {
+          authorization: `Bearer ${token}`,
+          ...(options.accountId ? { "x-shieldtx-account-id": options.accountId } : {}),
+        },
+        signal,
+      });
+    },
+
     /** Initial setup is called by connect(); reuse requestId if you retry it yourself. */
     async setup(walletCount = 2, requestId: string = crypto.randomUUID()) {
       return api(
