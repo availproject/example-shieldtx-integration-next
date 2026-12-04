@@ -2,10 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePrivy, useWallets } from "@privy-io/react-auth";
-import { useShieldTx } from "./useShieldTx";
-import { ShieldTxApiError } from "./client";
+import bs58 from "bs58";
+import { raw, ShieldTxApiError, type Config, type Order, type Snapshot, type Withdrawal } from "@shieldtx/sdk";
+import { useShieldTx } from "@shieldtx/sdk/react";
 import { formatUnits } from "viem";
-import type { Config, Order, Snapshot, Withdrawal } from "./schema";
+
+// The coordinator root; older env files configure the partner API path.
+const apiUrl = (process.env.NEXT_PUBLIC_SHIELDTX_API_URL ?? "http://localhost:4102").replace(/\/api\/shieldtx$/, "");
 
 const short = (s: string) => s.slice(0, 7) + "…" + s.slice(-5);
 
@@ -30,7 +33,7 @@ const phaseLabel: Record<Withdrawal["phase"], string> = {
 
 /** Working UI wiring for connection, automatic balances, deposits, trading and withdrawals. */
 export function App({ userOwned = false }: { userOwned?: boolean }) {
-  const { ready, authenticated, login, logout, connectWallet, user } = usePrivy();
+  const { ready, authenticated, login, logout, connectWallet, user, getAccessToken } = usePrivy();
   const currentUser = useRef(user?.id);
   currentUser.current = user?.id;
   const { wallets } = useWallets();
@@ -49,7 +52,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
     clearWithdrawalToken,
     canConnect,
     connected,
-  } = useShieldTx({ userOwned });
+  } = useShieldTx({ apiUrl, getAccessToken, userId: user?.id, appId: process.env.NEXT_PUBLIC_PRIVY_APP_ID, userOwned });
   const [config, setConfig] = useState<Config | null>(null);
   const [account, setAccount] = useState<Snapshot | null>(null);
   const [balance, setBalance] = useState("—");
@@ -109,7 +112,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
   async function refresh() {
     const did = currentUser.current;
     if (client) {
-      const snapshot = await client.snapshot();
+      const snapshot = await client.account();
       if (currentUser.current === did) setAccount(snapshot);
     }
   }
@@ -130,7 +133,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
     let cancelled = false;
     const poll = async () => {
       try {
-        const [cfg, snapshot] = await Promise.all([client.config(), client.snapshot()]);
+        const [cfg, snapshot] = await Promise.all([client.config(), client.account()]);
         if (!cancelled) {
           if (cfg.appId !== process.env.NEXT_PUBLIC_PRIVY_APP_ID)
             throw new Error("Frontend and backend use different Privy apps");
@@ -356,10 +359,10 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
           </label>
           <label>
             NS root address
-            <input value={client?.nsAddress ?? ""} readOnly />
+            <input value={client?.publicKey ? bs58.encode(raw(client.publicKey, 32)) : ""} readOnly />
           </label>
           <p className="muted small">
-            Root: {client ? short(client.nsPublicKey) : "Created through Privy on login"}
+            Root: {client?.publicKey ? short(client.publicKey) : "Created through Privy on login"}
           </p>
           <p className="muted small">
             Policy administration stays separate from the coordinator’s trading signer.
@@ -621,7 +624,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                                       disabled={busy}
                                       onClick={() =>
                                         void run(
-                                          () => client!.positionAction(t.tradeId, { action: "cancelTpsl", tpsl }),
+                                          () => client!.action(t.tradeId, { action: "cancelTpsl", tpsl }),
                                           `${tpsl.toUpperCase()} cancelled`,
                                         )
                                       }
@@ -641,7 +644,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                                 </button>
                                 <button
                                   disabled={busy}
-                                  onClick={() => void run(() => client!.positionAction(t.tradeId, { action: "noop" }), "Noop sent")}
+                                  onClick={() => void run(() => client!.action(t.tradeId, { action: "noop" }), "Noop sent")}
                                 >
                                   Noop
                                 </button>
@@ -653,7 +656,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                                       setEdit(null);
                                       void run(
                                         () =>
-                                          client!.positionAction(
+                                          client!.action(
                                             t.tradeId,
                                             field === "leverage"
                                               ? { action: "updateLeverage", leverage: Number(value) }
