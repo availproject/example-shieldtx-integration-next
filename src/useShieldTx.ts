@@ -189,6 +189,14 @@ export function useShieldTx({ userOwned = false }: { userOwned?: boolean } = {})
     await refresh();
   }
 
+  /** Call from a user click: the ShieldTX window returns USDC stuck at a trade's shield. */
+  async function recoverShields() {
+    if (!binding?.active) throw new Error("Connect ShieldTX first");
+    await hosted({ operation: "recover", accountId: binding.accountId });
+    generation.current++;
+    await refresh();
+  }
+
   /** Call from a user click after READ_SESSION_REQUIRED; balance polling should never open a popup. */
   async function renewReadSession() {
     if (!binding?.active) throw new Error("Connect ShieldTX first");
@@ -237,6 +245,7 @@ export function useShieldTx({ userOwned = false }: { userOwned?: boolean } = {})
     connect,
     disconnect,
     setupWallets,
+    recoverShields,
     setupReady: !!active?.account.setupReady,
     renewReadSession,
     unshield,

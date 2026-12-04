@@ -19,6 +19,8 @@ export const operationSchema = z.discriminatedUnion("operation", [
   z
     .object({ operation: z.literal("setup"), accountId: z.uuid(), walletCount: z.int().min(1).max(10) })
     .strict(),
+  // Returns trades parked at their shield; the user signs in the ShieldTX window.
+  z.object({ operation: z.literal("recover"), accountId: z.uuid() }).strict(),
 ]);
 
 export type Operation = z.infer<typeof operationSchema>;
@@ -139,7 +141,9 @@ export function openShieldTxWindow(options: {
                 ? unshieldResultSchema.safeParse(value)
                 : operation === "setup"
                   ? z.object({ walletPairs: z.int() }).safeParse(value)
-                  : readTokenSchema.safeParse(value);
+                  : operation === "recover"
+                    ? z.object({ tradeIds: z.array(z.uuid()) }).safeParse(value)
+                    : readTokenSchema.safeParse(value);
       if (!result.success) {
         finish(new Error("Invalid ShieldTX response"));
         return;

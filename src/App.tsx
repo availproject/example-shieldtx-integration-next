@@ -40,6 +40,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
     connect,
     disconnect,
     setupWallets,
+    recoverShields,
     setupReady,
     renewReadSession,
     unshield,
@@ -307,6 +308,11 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
               onClick={() => void run(() => setupWallets(2), "Your wallets are ready")}
             >
               {setupReady ? "Add 2 wallet pairs" : "Set up my wallets"}
+            </button>
+          )}
+          {userOwned && connected && setupReady && (
+            <button disabled={busy} onClick={() => void run(recoverShields, "Stuck withdrawals are returning")}>
+              Recover stuck withdrawals
             </button>
           )}
           <a className="muted" href={userOwned ? "/" : "/user-owned"}>
