@@ -29,7 +29,7 @@ const phaseLabel: Record<Withdrawal["phase"], string> = {
 };
 
 /** Working UI wiring for connection, automatic balances, deposits, trading and withdrawals. */
-export function App() {
+export function App({ userOwned = false }: { userOwned?: boolean }) {
   const { ready, authenticated, login, logout, connectWallet, user } = usePrivy();
   const currentUser = useRef(user?.id);
   currentUser.current = user?.id;
@@ -39,6 +39,8 @@ export function App() {
     error: rootError,
     connect,
     disconnect,
+    setupWallets,
+    setupReady,
     renewReadSession,
     unshield,
     authorizeWithdrawals,
@@ -46,7 +48,7 @@ export function App() {
     clearWithdrawalToken,
     canConnect,
     connected,
-  } = useShieldTx();
+  } = useShieldTx({ userOwned });
   const [config, setConfig] = useState<Config | null>(null);
   const [account, setAccount] = useState<Snapshot | null>(null);
   const [balance, setBalance] = useState("—");
@@ -291,12 +293,25 @@ export function App() {
                 connected ? disconnect : connect,
                 connected
                   ? "ShieldTX connection revoked; new activity blocked"
-                  : "ShieldTX connected and initial wallets ready",
+                  : userOwned
+                    ? "ShieldTX connected; set up your wallets next"
+                    : "ShieldTX connected and initial wallets ready",
               )
             }
           >
             {connected ? "Disconnect ShieldTX" : "Connect ShieldTX"}
           </button>
+          {userOwned && connected && (
+            <button
+              disabled={busy}
+              onClick={() => void run(() => setupWallets(2), "Your wallets are ready")}
+            >
+              {setupReady ? "Add 2 wallet pairs" : "Set up my wallets"}
+            </button>
+          )}
+          <a className="muted" href={userOwned ? "/" : "/user-owned"}>
+            {userOwned ? "Use ShieldTX-managed setup" : "Try user-owned setup"}
+          </a>
           <div className="metric">
             <span>Network</span>
             <strong>

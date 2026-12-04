@@ -15,6 +15,10 @@ export const operationSchema = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("open"), accountId: z.uuid(), order: orderSchema }).strict(),
   unshieldRequestSchema.extend({ operation: z.literal("unshield"), accountId: z.uuid() }).strict(),
   z.object({ operation: z.literal("withdrawals"), accountId: z.uuid() }).strict(),
+  // User-owned setup: the user's own policy and wallets, created in the ShieldTX window.
+  z
+    .object({ operation: z.literal("setup"), accountId: z.uuid(), walletCount: z.int().min(1).max(10) })
+    .strict(),
 ]);
 
 export type Operation = z.infer<typeof operationSchema>;
@@ -133,7 +137,9 @@ export function openShieldTxWindow(options: {
               ? acceptedSchema.safeParse(value)
               : operation === "unshield"
                 ? unshieldResultSchema.safeParse(value)
-                : readTokenSchema.safeParse(value);
+                : operation === "setup"
+                  ? z.object({ walletPairs: z.int() }).safeParse(value)
+                  : readTokenSchema.safeParse(value);
       if (!result.success) {
         finish(new Error("Invalid ShieldTX response"));
         return;

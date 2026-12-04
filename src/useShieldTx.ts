@@ -18,8 +18,12 @@ import { openShieldTxWindow, type Operation } from "./connection";
 
 const apiUrl = process.env.NEXT_PUBLIC_SHIELDTX_API_URL ?? "http://localhost:4102/api/shieldtx";
 
-/** Use inside your existing PrivyProvider; this hook connects the current user to ShieldTX. */
-export function useShieldTx() {
+/**
+ * Use inside your existing PrivyProvider; this hook connects the current user to ShieldTX.
+ * With `userOwned`, connecting skips ShieldTX-managed wallet setup: call `setupWallets`
+ * so the user creates and owns their wallets and the rules ShieldTX cosigns under.
+ */
+export function useShieldTx({ userOwned = false }: { userOwned?: boolean } = {}) {
   const { user, getAccessToken } = usePrivy();
   // Keep requests tied to the current user, including while a popup is open.
   const current = useRef({ did: user?.id, getAccessToken });
@@ -162,7 +166,7 @@ export function useShieldTx() {
       throw new Error("Connection did not become active");
 
     // Preserve the setup ID across retries so a lost response cannot create another batch.
-    if (!value.account.setupReady) {
+    if (!value.account.setupReady && !userOwned) {
       const key = "shieldtx-initial-setup:" + value.account.connection.accountId;
       const requestId = localStorage.getItem(key) ?? crypto.randomUUID();
       localStorage.setItem(key, requestId);
@@ -175,6 +179,14 @@ export function useShieldTx() {
       localStorage.removeItem(key);
       await refresh();
     }
+  }
+
+  /** Call from a user click: the ShieldTX window creates `walletCount` user-owned wallet pairs. */
+  async function setupWallets(walletCount: number) {
+    if (!binding?.active) throw new Error("Connect ShieldTX first");
+    await hosted({ operation: "setup", accountId: binding.accountId, walletCount });
+    generation.current++;
+    await refresh();
   }
 
   /** Call from a user click after READ_SESSION_REQUIRED; balance polling should never open a popup. */
@@ -224,6 +236,8 @@ export function useShieldTx() {
     error,
     connect,
     disconnect,
+    setupWallets,
+    setupReady: !!active?.account.setupReady,
     renewReadSession,
     unshield,
     authorizeWithdrawals,
