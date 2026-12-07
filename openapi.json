@@ -911,11 +911,11 @@
     "/action": {
       "post": {
         "operationId": "positionAction",
-        "summary": "Move or cancel an open position's TP/SL (one or both), set its leverage, or send a noop",
+        "summary": "Move or cancel an open position's TP/SL (one or both), set its leverage, send a noop, or move a resting limit entry's price",
         "tags": [
           "Trading"
         ],
-        "description": "Applies one action to an open trade owned by the caller and answers once Hyperliquid accepts it. 409 TRADE_NOT_OPEN: the trade has no open position. 409 TPSL_NOT_RESTING: the TP or SL already fired or was cancelled. 409 HL_REJECTED: Hyperliquid refused the action; the message carries its reason. Retrying is safe: moving to the same price or setting the same leverage again has the same result.",
+        "description": "Applies one action to an open trade owned by the caller and answers once Hyperliquid accepts it. 409 TRADE_NOT_OPEN: the trade has no open position. 409 ENTRY_NOT_RESTING (setEntryPx): the trade has no resting limit entry. 409 ENTRY_PARTIALLY_FILLED (setEntryPx): part of the entry already filled, so it can no longer move. 409 TPSL_NOT_RESTING: the TP or SL already fired or was cancelled. 409 HL_REJECTED: Hyperliquid refused the action; the message carries its reason. Retrying is safe: moving to the same price or setting the same leverage again has the same result.",
         "responses": {
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1808,6 +1808,21 @@
           "isCross": {
             "type": "boolean",
             "description": "Cross margin; false is isolated."
+          },
+          "tif": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Gtc",
+                  "Alo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time in force of a limit entry; null for a market entry. A trade at stage entry_submitted with a tif has a resting limit entry that setEntryPx can move."
           },
           "entryPx": {
             "anyOf": [
@@ -2892,7 +2907,7 @@
         "additionalProperties": false
       },
       "PositionActionRequest": {
-        "description": "One action on an open position, selected by action. TP and SL keep their order identity: setTpsl moves the resting order, and a cancelled TP or SL cannot be placed again.",
+        "description": "One action on a trade, selected by action. TP and SL keep their order identity: setTpsl moves the resting order, and a cancelled TP or SL cannot be placed again. setEntryPx applies to a resting limit entry (stage entry_submitted); every other action needs an open position.",
         "oneOf": [
           {
             "type": "object",
@@ -3027,6 +3042,28 @@
               },
               "action": {
                 "const": "noop"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Moves a resting limit entry to a new limit price as one signed Hyperliquid modify. The entry keeps its client order id, size and time in force. Refused once any of the entry has filled.",
+            "required": [
+              "tradeId",
+              "action",
+              "limitPx"
+            ],
+            "properties": {
+              "tradeId": {
+                "$ref": "#/components/schemas/NonzeroUuid"
+              },
+              "action": {
+                "const": "setEntryPx"
+              },
+              "limitPx": {
+                "$ref": "#/components/schemas/PositiveDecimal",
+                "description": "New limit price, rounded to the market's tick so a buy never pays more and a sell never receives less."
               }
             }
           }

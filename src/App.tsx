@@ -59,8 +59,8 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
   const [balanceError, setBalanceError] = useState("");
   const [renewalRequired, setRenewalRequired] = useState(false);
   const [busy, setBusy] = useState(false);
-  // The open trade's TP/SL or leverage being edited inline; "tpsl" moves both, `value` is the TP and `sl` the SL.
-  const [edit, setEdit] = useState<{ tradeId: string; field: "tp" | "sl" | "tpsl" | "leverage"; value: string; sl?: string } | null>(null);
+  // The open trade's TP/SL or leverage, or a resting entry's limit price, being edited inline; "tpsl" moves both, `value` is the TP and `sl` the SL.
+  const [edit, setEdit] = useState<{ tradeId: string; field: "tp" | "sl" | "tpsl" | "leverage" | "entryPx"; value: string; sl?: string } | null>(null);
   const [message, setMessage] = useState("");
   const [pollError, setPollError] = useState("");
   const [deposit, setDeposit] = useState("20");
@@ -648,57 +648,68 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                                 >
                                   Noop
                                 </button>
-                                {edit?.tradeId === t.tradeId && (
-                                  <form
-                                    onSubmit={(e) => {
-                                      e.preventDefault();
-                                      const { field, value, sl = "" } = edit;
-                                      setEdit(null);
-                                      void run(
-                                        () =>
-                                          client!.action(
-                                            t.tradeId,
-                                            field === "leverage"
-                                              ? { action: "updateLeverage", leverage: Number(value) }
-                                              : field === "tpsl"
-                                                ? {
-                                                    action: "batchSetTpsl",
-                                                    // A blank price leaves that leg out of the batch.
-                                                    legs: [
-                                                      { tpsl: "tp" as const, triggerPx: value.trim() },
-                                                      { tpsl: "sl" as const, triggerPx: sl.trim() },
-                                                    ].filter((leg) => leg.triggerPx),
-                                                  }
-                                                : { action: "setTpsl", tpsl: field, triggerPx: value.trim() },
-                                          ),
-                                        field === "leverage" ? `Leverage set to ${value}×` : field === "tpsl" ? "TP/SL moved" : `${field.toUpperCase()} moved`,
-                                      );
-                                    }}
-                                  >
-                                    <input
-                                      autoFocus
-                                      inputMode="decimal"
-                                      placeholder={edit.field === "leverage" ? "Leverage" : `New ${edit.field === "sl" ? "SL" : "TP"} trigger price`}
-                                      value={edit.value}
-                                      onChange={(e) => setEdit({ ...edit, value: e.target.value })}
-                                    />
-                                    {edit.field === "tpsl" && (
-                                      <input
-                                        inputMode="decimal"
-                                        placeholder="New SL trigger price"
-                                        value={edit.sl}
-                                        onChange={(e) => setEdit({ ...edit, sl: e.target.value })}
-                                      />
-                                    )}
-                                    <button type="submit" disabled={busy || !(edit.value.trim() || edit.sl?.trim())}>
-                                      Apply
-                                    </button>
-                                    <button type="button" onClick={() => setEdit(null)}>
-                                      Cancel
-                                    </button>
-                                  </form>
-                                )}
                               </>
+                            )}
+                            {t.stage === "entry_submitted" && t.tif && (
+                              <button
+                                disabled={busy}
+                                title="Move the resting limit entry; refused once any of it fills"
+                                onClick={() => setEdit({ tradeId: t.tradeId, field: "entryPx", value: "" })}
+                              >
+                                Move limit
+                              </button>
+                            )}
+                            {edit?.tradeId === t.tradeId && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const { field, value, sl = "" } = edit;
+                                  setEdit(null);
+                                  void run(
+                                    () =>
+                                      client!.action(
+                                        t.tradeId,
+                                        field === "leverage"
+                                          ? { action: "updateLeverage", leverage: Number(value) }
+                                          : field === "entryPx"
+                                            ? { action: "setEntryPx", limitPx: value.trim() }
+                                          : field === "tpsl"
+                                            ? {
+                                                action: "batchSetTpsl",
+                                                // A blank price leaves that leg out of the batch.
+                                                legs: [
+                                                  { tpsl: "tp" as const, triggerPx: value.trim() },
+                                                  { tpsl: "sl" as const, triggerPx: sl.trim() },
+                                                ].filter((leg) => leg.triggerPx),
+                                              }
+                                            : { action: "setTpsl", tpsl: field, triggerPx: value.trim() },
+                                      ),
+                                    field === "leverage" ? `Leverage set to ${value}×` : field === "entryPx" ? `Limit moved to ${value.trim()}` : field === "tpsl" ? "TP/SL moved" : `${field.toUpperCase()} moved`,
+                                  );
+                                }}
+                              >
+                                <input
+                                  autoFocus
+                                  inputMode="decimal"
+                                  placeholder={edit.field === "leverage" ? "Leverage" : edit.field === "entryPx" ? "New entry limit price" : `New ${edit.field === "sl" ? "SL" : "TP"} trigger price`}
+                                  value={edit.value}
+                                  onChange={(e) => setEdit({ ...edit, value: e.target.value })}
+                                />
+                                {edit.field === "tpsl" && (
+                                  <input
+                                    inputMode="decimal"
+                                    placeholder="New SL trigger price"
+                                    value={edit.sl}
+                                    onChange={(e) => setEdit({ ...edit, sl: e.target.value })}
+                                  />
+                                )}
+                                <button type="submit" disabled={busy || !(edit.value.trim() || edit.sl?.trim())}>
+                                  Apply
+                                </button>
+                                <button type="button" onClick={() => setEdit(null)}>
+                                  Cancel
+                                </button>
+                              </form>
                             )}
                             </>
                           ) : t.terminalStatus === "succeeded" &&
