@@ -40,7 +40,7 @@ export type ShieldTxOptions = {
   getToken: () => Promise<string | null>;
   /** Who signs with the root. Without one, only reads that need no signature work. */
   signer?: Signer;
-  /** The partner connection (`x-shieldtx-account-id`); hosted operations need it. */
+  /** The partner connection; hosted operations need it. Sent as `x-shieldtx-account-id` unless the signer is hosted. */
   accountId?: string;
   /** The signed-in user; a response that arrives after it changes is refused. */
   userId?: () => string | null | undefined;
@@ -112,7 +112,9 @@ export function createShieldTx(options: ShieldTxOptions) {
   const signer = options.signer;
   const root = signer ? raw(signer.publicKey, 32) : null;
   if (root?.every((x) => x === 0)) throw new Error("Invalid Nightshade root");
-  const api = transport(options.api, options.getToken, options);
+  // The account header makes the coordinator verify the token as the ShieldTX app's.
+  // A partner page (hosted signer) sends its own app's token, so it must not send it.
+  const api = transport(options.api, options.getToken, { ...options, accountId: signer?.hosted ? undefined : options.accountId });
   const { route, json } = api;
   let opening = false;
   const submissions = new Map<string, { order: string; body: unknown }>();
