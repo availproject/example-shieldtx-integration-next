@@ -14,7 +14,7 @@
   "dependencies": {
     "@noble/curves": "2.4.0",
     "@privy-io/react-auth": "3.50.0",
-    "@shieldtx/sdk": "file:../nightshade/packages/shieldtx-sdk",
+    "@shieldtx/sdk": "file:./vendor/shieldtx-sdk",
     "@solana-program/memo": "^0.14.1",
     "@solana-program/system": "^0.14.1",
     "@solana-program/token": "^0.16.1",

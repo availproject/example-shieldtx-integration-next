@@ -34,11 +34,15 @@ settings → Domains**. The hook discovers the hosted ShieldTX login origin thro
 | File | What to use it for |
 | --- | --- |
 | [App.tsx](src/App.tsx) | Working button, form, polling and error-handling examples |
-| [`@shieldtx/sdk/react`](../nightshade/packages/shieldtx-sdk/src/react.ts) | `useShieldTx()`: `connect()`, `disconnect()`, `renewReadSession()` and the authenticated client |
-| [`@shieldtx/sdk`](../nightshade/packages/shieldtx-sdk/src/client.ts) | Account, balance, deposit, estimate, open, close, action and reshield calls; payload validation and canonical encoding |
+| [`@shieldtx/sdk/react`](vendor/shieldtx-sdk/src/react.ts) | `useShieldTx()`: `connect()`, `disconnect()`, `renewReadSession()` and the authenticated client |
+| [`@shieldtx/sdk`](vendor/shieldtx-sdk/src/client.ts) | Account, balance, deposit, estimate, open, close, action and reshield calls; payload validation and canonical encoding |
 
 Use `useShieldTx()` inside your existing `PrivyProvider`, passing `usePrivy()`'s `getAccessToken` and `user?.id`. Call connection,
 session renewal and trade opening from user actions; the example polls balances
 and account state automatically. Initial wallet setup happens during connection.
 
 Run `bun test` and `bun run typecheck` to check the example.
+
+`vendor/shieldtx-sdk` is a copy of Nightshade's `packages/shieldtx-sdk`, so the app
+builds where only this repo is cloned. After changing the SDK, run
+`scripts/sync-sdk.sh` and `bun install`, then commit both.

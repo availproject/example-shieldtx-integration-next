@@ -7,7 +7,7 @@
       "dependencies": {
         "@noble/curves": "2.4.0",
         "@privy-io/react-auth": "3.50.0",
-        "@shieldtx/sdk": "file:../nightshade/packages/shieldtx-sdk",
+        "@shieldtx/sdk": "file:./vendor/shieldtx-sdk",
         "@solana-program/memo": "^0.14.1",
         "@solana-program/system": "^0.14.1",
         "@solana-program/token": "^0.16.1",
@@ -265,7 +265,7 @@
 
     "@scure/bip39": ["@scure/bip39@1.6.0", "", { "dependencies": { "@noble/hashes": "~1.8.0", "@scure/base": "~1.2.5" } }, "sha512-+lF0BbLiJNwVlev4eKelw1WWLaiKXw7sSl8T6FvBlWkdX+94aGJ4o8XjUdlyhTCjd8c+B3KT3JfS8P0bLRNU6A=="],
 
-    "@shieldtx/sdk": ["@shieldtx/sdk@file:../nightshade/packages/shieldtx-sdk", { "dependencies": { "@noble/curves": "2.4.0", "bs58": "6.0.0", "viem": "2.57.7", "zod": "4.6.7" }, "devDependencies": { "@types/bun": "1.4.3", "@types/react": "19.3.0", "react": "19.3.1", "typescript": "7.0.2" }, "peerDependencies": { "react": "19.3.1" }, "optionalPeers": ["react"] }],
+    "@shieldtx/sdk": ["@shieldtx/sdk@file:vendor/shieldtx-sdk", { "dependencies": { "@noble/curves": "2.4.0", "bs58": "6.0.0", "viem": "2.57.7", "zod": "4.6.7" }, "devDependencies": { "@types/bun": "1.4.3", "@types/react": "19.3.0", "react": "19.3.1", "typescript": "7.0.2" }, "peerDependencies": { "react": "19.3.1" }, "optionalPeers": ["react"] }],
 
     "@simplewebauthn/browser": ["@simplewebauthn/browser@13.3.0", "", {}, "sha512-BE/UWv6FOToAdVk0EokzkqQQDOWtNydYlY6+OrmiZ5SCNmb41VehttboTetUM3T/fr6EAFYVXjz4My2wg230rQ=="],
 
