@@ -126,7 +126,10 @@ export const positionActionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("cancelTpsl"), tpsl }).strict(),
   z.object({ action: z.literal("updateLeverage"), leverage: z.number().int().min(1).max(100) }).strict(),
   z.object({ action: z.literal("noop") }).strict(),
-  z.object({ action: z.literal("setEntryPx"), limitPx: positive }).strict(),
+  z
+    .object({ action: z.literal("setEntryPx"), limitPx: positive.optional(), sizeUsd: positive.optional() })
+    .strict()
+    .refine((value) => value.limitPx !== undefined || value.sizeUsd !== undefined, "setEntryPx needs limitPx, sizeUsd or both"),
 ]);
 
 export type PositionAction = z.infer<typeof positionActionSchema>;

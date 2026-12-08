@@ -653,10 +653,10 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                             {t.stage === "entry_submitted" && t.tif && (
                               <button
                                 disabled={busy}
-                                title="Move the resting limit entry; refused once any of it fills"
+                                title="Move or resize the resting limit entry; refused once any of it fills"
                                 onClick={() => setEdit({ tradeId: t.tradeId, field: "entryPx", value: "" })}
                               >
-                                Move limit
+                                Move / resize limit
                               </button>
                             )}
                             {edit?.tradeId === t.tradeId && (
@@ -672,7 +672,12 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                                         field === "leverage"
                                           ? { action: "updateLeverage", leverage: Number(value) }
                                           : field === "entryPx"
-                                            ? { action: "setEntryPx", limitPx: value.trim() }
+                                            ? {
+                                                // The second field holds the new USD size; a blank one keeps it.
+                                                action: "setEntryPx",
+                                                ...(value.trim() ? { limitPx: value.trim() } : {}),
+                                                ...(sl.trim() ? { sizeUsd: sl.trim() } : {}),
+                                              }
                                           : field === "tpsl"
                                             ? {
                                                 action: "batchSetTpsl",
@@ -684,21 +689,21 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                                               }
                                             : { action: "setTpsl", tpsl: field, triggerPx: value.trim() },
                                       ),
-                                    field === "leverage" ? `Leverage set to ${value}×` : field === "entryPx" ? `Limit moved to ${value.trim()}` : field === "tpsl" ? "TP/SL moved" : `${field.toUpperCase()} moved`,
+                                    field === "leverage" ? `Leverage set to ${value}×` : field === "entryPx" ? "Limit entry updated" : field === "tpsl" ? "TP/SL moved" : `${field.toUpperCase()} moved`,
                                   );
                                 }}
                               >
                                 <input
                                   autoFocus
                                   inputMode="decimal"
-                                  placeholder={edit.field === "leverage" ? "Leverage" : edit.field === "entryPx" ? "New entry limit price" : `New ${edit.field === "sl" ? "SL" : "TP"} trigger price`}
+                                  placeholder={edit.field === "leverage" ? "Leverage" : edit.field === "entryPx" ? "New limit price (blank keeps it)" : `New ${edit.field === "sl" ? "SL" : "TP"} trigger price`}
                                   value={edit.value}
                                   onChange={(e) => setEdit({ ...edit, value: e.target.value })}
                                 />
-                                {edit.field === "tpsl" && (
+                                {(edit.field === "tpsl" || edit.field === "entryPx") && (
                                   <input
                                     inputMode="decimal"
-                                    placeholder="New SL trigger price"
+                                    placeholder={edit.field === "entryPx" ? "New size in USD (blank keeps it)" : "New SL trigger price"}
                                     value={edit.sl}
                                     onChange={(e) => setEdit({ ...edit, sl: e.target.value })}
                                   />
