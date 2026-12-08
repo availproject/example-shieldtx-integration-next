@@ -2,15 +2,38 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePrivy, useWallets } from "@privy-io/react-auth";
-import { useShieldTx } from "./useShieldTx";
-import { ShieldTxApiError } from "./client";
-import type { Config, Order, Snapshot } from "./schema";
+import bs58 from "bs58";
+import { raw, ShieldTxApiError, type Config, type Order, type Snapshot, type Withdrawal } from "@shieldtx/sdk";
+import { useShieldTx } from "@shieldtx/sdk/react";
+import { formatUnits } from "viem";
+
+// The coordinator root; older env files configure the partner API path.
+const apiUrl = (process.env.NEXT_PUBLIC_SHIELDTX_API_URL ?? "http://localhost:4102").replace(/\/api\/shieldtx$/, "");
 
 const short = (s: string) => s.slice(0, 7) + "…" + s.slice(-5);
 
-/** Working UI wiring for connection, automatic balances, deposits and trading. */
-export function App() {
-  const { ready, authenticated, login, logout, connectWallet, user } = usePrivy();
+// Every coordinator GET a partner token can reach; `{…}` parts are filled in by hand.
+const getRoutes = [
+  "/health",
+  "/v1/maintenance",
+  "/api/shieldtx/config",
+  "/api/shieldtx/account",
+  "/api/shieldtx/balance",
+  "/api/shieldtx/orders/{clientOrderId}",
+  "/api/shieldtx/stream",
+  "/api/withdrawals/proof?batchNumber={batch}&indexInBatch={index}",
+];
+
+const phaseLabel: Record<Withdrawal["phase"], string> = {
+  enqueued: "Queued for proving",
+  proved: "Proved · awaiting L1 batch",
+  claimable: "Ready to claim",
+  claimed: "Claimed",
+};
+
+/** Working UI wiring for connection, automatic balances, deposits, trading and withdrawals. */
+export function App({ userOwned = false }: { userOwned?: boolean }) {
+  const { ready, authenticated, login, logout, connectWallet, user, getAccessToken } = usePrivy();
   const currentUser = useRef(user?.id);
   currentUser.current = user?.id;
   const { wallets } = useWallets();
@@ -19,36 +42,77 @@ export function App() {
     error: rootError,
     connect,
     disconnect,
+    setupWallets,
+    recoverShields,
+    setupReady,
     renewReadSession,
+    unshield,
+    authorizeWithdrawals,
+    withdrawalToken,
+    clearWithdrawalToken,
     canConnect,
     connected,
-  } = useShieldTx();
+  } = useShieldTx({ apiUrl, getAccessToken, userId: user?.id, appId: process.env.NEXT_PUBLIC_PRIVY_APP_ID, userOwned });
   const [config, setConfig] = useState<Config | null>(null);
   const [account, setAccount] = useState<Snapshot | null>(null);
   const [balance, setBalance] = useState("—");
   const [balanceError, setBalanceError] = useState("");
   const [renewalRequired, setRenewalRequired] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The open trade's TP/SL or leverage, or a resting entry's limit price, being edited inline; "tpsl" moves both, `value` is the TP and `sl` the SL.
+  const [edit, setEdit] = useState<{ tradeId: string; field: "tp" | "sl" | "tpsl" | "leverage" | "entryPx"; value: string; sl?: string } | null>(null);
   const [message, setMessage] = useState("");
   const [pollError, setPollError] = useState("");
   const [deposit, setDeposit] = useState("20");
   const [walletAddress, setWalletAddress] = useState("");
   const [estimate, setEstimate] = useState("—");
+  const [withdrawAmount, setWithdrawAmount] = useState("10");
+  const [withdrawRecipient, setWithdrawRecipient] = useState("");
+  const [withdrawals, setWithdrawals] = useState<Withdrawal[] | null>(null);
+  const [withdrawalsError, setWithdrawalsError] = useState("");
+  const [getPath, setGetPath] = useState("/health");
+  const [getOutput, setGetOutput] = useState("");
+  const getAbort = useRef<AbortController | null>(null);
   const pending = useRef<Order | null>(null);
+
+  // Prints the response as it arrives, so a stream shows each event until Stop.
+  async function sendGet() {
+    if (!client) return;
+    getAbort.current?.abort();
+    const abort = (getAbort.current = new AbortController());
+    setGetOutput("…");
+    try {
+      const response = await client.get(getPath, abort.signal);
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let body = "";
+      for (;;) {
+        const chunk = reader && (await reader.read());
+        if (!chunk || chunk.done) break;
+        body += decoder.decode(chunk.value, { stream: true });
+        setGetOutput(`HTTP ${response.status}\n${body}`);
+      }
+      let pretty = body;
+      try {
+        pretty = JSON.stringify(JSON.parse(body), null, 2);
+      } catch {}
+      setGetOutput(`HTTP ${response.status}\n${pretty}`);
+    } catch (error) {
+      if (!abort.signal.aborted) setGetOutput(error instanceof Error ? error.message : String(error));
+    }
+  }
   const [order, setOrder] = useState<Omit<Order, "clientOrderId">>({
     pair: "ETH-USD",
     direction: "long",
     marginUsdc: "5",
     leverage: 2,
-    tpPx: "",
-    slPx: "",
   });
 
   // Refresh once after an action; ignore results if the user changed while it was running.
   async function refresh() {
     const did = currentUser.current;
     if (client) {
-      const snapshot = await client.snapshot();
+      const snapshot = await client.account();
       if (currentUser.current === did) setAccount(snapshot);
     }
   }
@@ -69,7 +133,7 @@ export function App() {
     let cancelled = false;
     const poll = async () => {
       try {
-        const [cfg, snapshot] = await Promise.all([client.config(), client.snapshot()]);
+        const [cfg, snapshot] = await Promise.all([client.config(), client.account()]);
         if (!cancelled) {
           if (cfg.appId !== process.env.NEXT_PUBLIC_PRIVY_APP_ID)
             throw new Error("Frontend and backend use different Privy apps");
@@ -127,6 +191,40 @@ export function App() {
     };
   }, [client, connected]);
 
+  // Withdrawal progress needs a read token from the ShieldTX page; polling never signs.
+  useEffect(() => {
+    setWithdrawals(null);
+    setWithdrawalsError("");
+    if (!client || !withdrawalToken) return;
+    let cancelled = false,
+      reading = false;
+    const poll = async () => {
+      if (reading) return;
+      reading = true;
+      try {
+        const list = await client.withdrawals(withdrawalToken);
+        if (!cancelled) {
+          setWithdrawals(list);
+          setWithdrawalsError("");
+        }
+      } catch (error) {
+        if (cancelled) return;
+        if (error instanceof ShieldTxApiError && error.code === "READ_TOKEN_REJECTED") {
+          clearWithdrawalToken();
+          setWithdrawalsError("Withdrawal access expired; allow it again to see progress");
+        } else setWithdrawalsError(error instanceof Error ? error.message : "Withdrawals unavailable");
+      } finally {
+        reading = false;
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [client, withdrawalToken]);
+
   // Update the funding estimate as the order form changes; this does not sign or submit.
   useEffect(() => {
     if (!client) return;
@@ -167,6 +265,7 @@ export function App() {
       (w) => !w.relay && w.status === "available" && w.revocationState === "active",
     ).length ?? 0;
   const ethereum = wallets.find((w) => w.address === walletAddress) ?? wallets[0];
+  const recipient = withdrawRecipient || ethereum?.address || "";
   return (
     <div className="shell">
       <header>
@@ -198,12 +297,30 @@ export function App() {
                 connected ? disconnect : connect,
                 connected
                   ? "ShieldTX connection revoked; new activity blocked"
-                  : "ShieldTX connected and initial wallets ready",
+                  : userOwned
+                    ? "ShieldTX connected; set up your wallets next"
+                    : "ShieldTX connected and initial wallets ready",
               )
             }
           >
             {connected ? "Disconnect ShieldTX" : "Connect ShieldTX"}
           </button>
+          {userOwned && connected && (
+            <button
+              disabled={busy}
+              onClick={() => void run(() => setupWallets(2), "Your wallets are ready")}
+            >
+              {setupReady ? "Add 2 wallet pairs" : "Set up my wallets"}
+            </button>
+          )}
+          {userOwned && connected && setupReady && (
+            <button disabled={busy} onClick={() => void run(recoverShields, "Stuck withdrawals are returning")}>
+              Recover stuck withdrawals
+            </button>
+          )}
+          <a className="muted" href={userOwned ? "/" : "/user-owned"}>
+            {userOwned ? "Use ShieldTX-managed setup" : "Try user-owned setup"}
+          </a>
           <div className="metric">
             <span>Network</span>
             <strong>
@@ -242,10 +359,10 @@ export function App() {
           </label>
           <label>
             NS root address
-            <input value={client?.nsAddress ?? ""} readOnly />
+            <input value={client?.publicKey ? bs58.encode(raw(client.publicKey, 32)) : ""} readOnly />
           </label>
           <p className="muted small">
-            Root: {client ? short(client.nsPublicKey) : "Created through Privy on login"}
+            Root: {client?.publicKey ? short(client.publicKey) : "Created through Privy on login"}
           </p>
           <p className="muted small">
             Policy administration stays separate from the coordinator’s trading signer.
@@ -285,8 +402,7 @@ export function App() {
                   !connected ||
                   !config?.executionEnabled ||
                   !ethereum ||
-                  busy ||
-                  !account?.wallets.length
+                  busy
                 }
                 onClick={() =>
                   void run(
@@ -305,7 +421,7 @@ export function App() {
           <section>
             <div className="section-heading">
               <h2>02 / Open a shielded position</h2>
-              <span>Isolated · IOC · TP/SL required</span>
+              <span>Isolated · IOC · TP/SL optional</span>
             </div>
             <form
               onSubmit={(e) => {
@@ -366,21 +482,37 @@ export function App() {
                     />
                   </label>
                   <label>
+                    Margin
+                    <select
+                      value={order.isCross ? "cross" : "isolated"}
+                      onChange={(e) => setOrder({ ...order, isCross: e.target.value === "cross" || undefined })}
+                    >
+                      <option value="isolated">Isolated</option>
+                      <option value="cross">Cross</option>
+                    </select>
+                  </label>
+                  <label>
+                    Limit price · empty = market
+                    <input
+                      value={order.limitPx ?? ""}
+                      onChange={(e) => setOrder({ ...order, limitPx: e.target.value || undefined })}
+                      inputMode="decimal"
+                    />
+                  </label>
+                  <label>
                     Take-profit price
                     <input
-                      value={order.tpPx}
-                      onChange={(e) => setOrder({ ...order, tpPx: e.target.value })}
+                      value={order.tpPx ?? ""}
+                      onChange={(e) => setOrder({ ...order, tpPx: e.target.value || undefined })}
                       inputMode="decimal"
-                      required
                     />
                   </label>
                   <label>
                     Stop-loss price
                     <input
-                      value={order.slPx}
-                      onChange={(e) => setOrder({ ...order, slPx: e.target.value })}
+                      value={order.slPx ?? ""}
+                      onChange={(e) => setOrder({ ...order, slPx: e.target.value || undefined })}
                       inputMode="decimal"
-                      required
                     />
                   </label>
                 </div>
@@ -411,6 +543,18 @@ export function App() {
                     ? "Retry same open (same ID)"
                     : "Sign funding intent & open"}
               </button>
+              {pending.current && !busy && (
+                // Safe to discard: a new open is refused while any earlier trade is still funding.
+                <button
+                  type="button"
+                  onClick={() => {
+                    pending.current = null;
+                    setOrder({ ...order });
+                  }}
+                >
+                  Discard and edit order
+                </button>
+              )}
             </form>
           </section>
           <section>
@@ -439,7 +583,7 @@ export function App() {
                         <td>
                           {t.pair} · {t.direction}
                           <small>
-                            {t.sizeUsd} USD · {t.leverage}× · {short(t.tradeId)}
+                            {t.sizeUsd} USD · {t.leverage}× {t.isCross ? "cross" : "isolated"} · {short(t.tradeId)}
                           </small>
                         </td>
                         <td>
@@ -453,7 +597,8 @@ export function App() {
                           {t.feeTotal} / {t.realizedPnl ?? "—"}
                         </td>
                         <td>
-                          {t.stage === "open" || t.stage === "funded" ? (
+                          {t.stage === "open" || t.stage === "funded" || t.stage === "entry_submitted" ? (
+                            <>
                             <button
                               disabled={busy}
                               onClick={() =>
@@ -463,8 +608,110 @@ export function App() {
                                 )
                               }
                             >
-                              {t.stage === "funded" ? "Cancel & reshield" : "Close fully"}
+                              {t.stage === "open" ? "Close fully" : "Cancel & reshield"}
                             </button>
+                            {t.stage === "open" && (
+                              <>
+                                {(["tp", "sl"] as const).map((tpsl) => (
+                                  <span key={tpsl}>
+                                    <button
+                                      disabled={busy}
+                                      onClick={() => setEdit({ tradeId: t.tradeId, field: tpsl, value: "" })}
+                                    >
+                                      Move {tpsl.toUpperCase()}
+                                    </button>
+                                    <button
+                                      disabled={busy}
+                                      onClick={() =>
+                                        void run(
+                                          () => client!.action(t.tradeId, { action: "cancelTpsl", tpsl }),
+                                          `${tpsl.toUpperCase()} cancelled`,
+                                        )
+                                      }
+                                    >
+                                      Cancel {tpsl.toUpperCase()}
+                                    </button>
+                                  </span>
+                                ))}
+                                <button disabled={busy} onClick={() => setEdit({ tradeId: t.tradeId, field: "tpsl", value: "", sl: "" })}>
+                                  Move TP+SL
+                                </button>
+                                <button
+                                  disabled={busy}
+                                  onClick={() => setEdit({ tradeId: t.tradeId, field: "leverage", value: String(t.leverage) })}
+                                >
+                                  Leverage
+                                </button>
+                                <button
+                                  disabled={busy}
+                                  onClick={() => void run(() => client!.action(t.tradeId, { action: "noop" }), "Noop sent")}
+                                >
+                                  Noop
+                                </button>
+                              </>
+                            )}
+                            {t.stage === "entry_submitted" && t.tif && (
+                              <button
+                                disabled={busy}
+                                title="Move the resting limit entry; refused once any of it fills"
+                                onClick={() => setEdit({ tradeId: t.tradeId, field: "entryPx", value: "" })}
+                              >
+                                Move limit
+                              </button>
+                            )}
+                            {edit?.tradeId === t.tradeId && (
+                              <form
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  const { field, value, sl = "" } = edit;
+                                  setEdit(null);
+                                  void run(
+                                    () =>
+                                      client!.action(
+                                        t.tradeId,
+                                        field === "leverage"
+                                          ? { action: "updateLeverage", leverage: Number(value) }
+                                          : field === "entryPx"
+                                            ? { action: "setEntryPx", limitPx: value.trim() }
+                                          : field === "tpsl"
+                                            ? {
+                                                action: "batchSetTpsl",
+                                                // A blank price leaves that leg out of the batch.
+                                                legs: [
+                                                  { tpsl: "tp" as const, triggerPx: value.trim() },
+                                                  { tpsl: "sl" as const, triggerPx: sl.trim() },
+                                                ].filter((leg) => leg.triggerPx),
+                                              }
+                                            : { action: "setTpsl", tpsl: field, triggerPx: value.trim() },
+                                      ),
+                                    field === "leverage" ? `Leverage set to ${value}×` : field === "entryPx" ? `Limit moved to ${value.trim()}` : field === "tpsl" ? "TP/SL moved" : `${field.toUpperCase()} moved`,
+                                  );
+                                }}
+                              >
+                                <input
+                                  autoFocus
+                                  inputMode="decimal"
+                                  placeholder={edit.field === "leverage" ? "Leverage" : edit.field === "entryPx" ? "New entry limit price" : `New ${edit.field === "sl" ? "SL" : "TP"} trigger price`}
+                                  value={edit.value}
+                                  onChange={(e) => setEdit({ ...edit, value: e.target.value })}
+                                />
+                                {edit.field === "tpsl" && (
+                                  <input
+                                    inputMode="decimal"
+                                    placeholder="New SL trigger price"
+                                    value={edit.sl}
+                                    onChange={(e) => setEdit({ ...edit, sl: e.target.value })}
+                                  />
+                                )}
+                                <button type="submit" disabled={busy || !(edit.value.trim() || edit.sl?.trim())}>
+                                  Apply
+                                </button>
+                                <button type="button" onClick={() => setEdit(null)}>
+                                  Cancel
+                                </button>
+                              </form>
+                            )}
+                            </>
                           ) : t.terminalStatus === "succeeded" &&
                             t.reshieldStage !== "relay_forwarded" ? (
                             <button
@@ -489,11 +736,144 @@ export function App() {
               </div>
             )}
           </section>
+          <section>
+            <div className="section-heading">
+              <h2>04 / Withdraw</h2>
+              <span>NS notes → proven batch → Arbitrum claim</span>
+            </div>
+            <div className="row">
+              <label>
+                USDC
+                <input
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  inputMode="decimal"
+                />
+              </label>
+              <label>
+                Arbitrum recipient
+                <input
+                  value={recipient}
+                  onChange={(e) => setWithdrawRecipient(e.target.value.trim())}
+                  placeholder="0x…"
+                  spellCheck={false}
+                />
+              </label>
+              <button
+                disabled={!client || !connected || !recipient || busy}
+                onClick={() =>
+                  void run(
+                    () => unshield(withdrawAmount, recipient),
+                    "Unshield queued. It becomes claimable after the next proven batch (up to ~2 hours).",
+                  )
+                }
+              >
+                Unshield to Arbitrum
+              </button>
+            </div>
+            {!withdrawalToken ? (
+              <div className="row">
+                <p className="muted small">
+                  {withdrawalsError || "Withdrawal progress needs one approval on the ShieldTX page."}
+                </p>
+                <button
+                  disabled={!client || !connected || busy}
+                  onClick={() => void run(authorizeWithdrawals, "Withdrawal history loaded")}
+                >
+                  Show withdrawals
+                </button>
+              </div>
+            ) : withdrawalsError ? (
+              <p className="muted small">{withdrawalsError}</p>
+            ) : !withdrawals ? (
+              <p className="muted">Loading withdrawals…</p>
+            ) : !withdrawals.length ? (
+              <p className="muted">No withdrawals yet.</p>
+            ) : (
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Withdrawal</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {withdrawals.map((w) => (
+                      <tr key={w.id}>
+                        <td>
+                          {formatUnits(BigInt(w.amount), 6)} USDC
+                          <small>
+                            to {short(w.recipient)} · {short(w.id)}
+                          </small>
+                        </td>
+                        <td>
+                          {phaseLabel[w.phase]}
+                          <small>
+                            {w.batchNumber === null ? "not in a batch yet" : `batch ${w.batchNumber}`}
+                          </small>
+                        </td>
+                        <td>
+                          {w.phase === "claimable" ? (
+                            <button
+                              disabled={!ethereum || busy}
+                              onClick={() =>
+                                void run(async () => {
+                                  const tx = await client!.claim(w, ethereum!);
+                                  setWithdrawals((list) =>
+                                    list?.map((x) => (x.id === w.id ? { ...x, phase: "claimed" } : x)) ?? list,
+                                  );
+                                  return tx;
+                                }, "Claimed on Arbitrum; USDC sent to the recipient")
+                              }
+                            >
+                              Claim on Arbitrum
+                            </button>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          <section>
+            <div className="section-heading">
+              <h2>05 / Coordinator GET routes</h2>
+              <span>Raw responses with this account's token</span>
+            </div>
+            <div className="row">
+              <label>
+                Route
+                <select value={getRoutes.includes(getPath) ? getPath : ""} onChange={(e) => setGetPath(e.target.value)}>
+                  <option value="" disabled>
+                    Custom
+                  </option>
+                  {getRoutes.map((route) => (
+                    <option key={route}>{route}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Path
+                <input value={getPath} onChange={(e) => setGetPath(e.target.value.trim())} spellCheck={false} />
+              </label>
+              <button disabled={!client} onClick={() => void sendGet()}>
+                Send GET
+              </button>
+              <button onClick={() => getAbort.current?.abort()}>Stop</button>
+            </div>
+            {getOutput && <pre className="small table-scroll">{getOutput}</pre>}
+          </section>
           <p className="notice" role="status" aria-live="polite">
             {rootError ||
               pollError ||
               message ||
-              "Sign in → connect ShieldTX → deposit → sign and trade. No private-key exports."}
+              "Sign in → connect ShieldTX → deposit → sign and trade → withdraw. No private-key exports."}
           </p>
         </main>
       </div>

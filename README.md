@@ -17,8 +17,8 @@ cp .env.example .env.local
 ```
 
 Set `NEXT_PUBLIC_PRIVY_APP_ID` to your existing app ID and
-`NEXT_PUBLIC_SHIELDTX_API_URL` to the supplied coordinator URL, including
-`/api/shieldtx`. Both values are public frontend configuration.
+`NEXT_PUBLIC_SHIELDTX_API_URL` to the supplied coordinator URL (a trailing
+`/api/shieldtx` is accepted). Both values are public frontend configuration.
 
 ```sh
 bun run dev --port 3000
@@ -34,13 +34,15 @@ settings → Domains**. The hook discovers the hosted ShieldTX login origin thro
 | File | What to use it for |
 | --- | --- |
 | [App.tsx](src/App.tsx) | Working button, form, polling and error-handling examples |
-| [useShieldTx.ts](src/useShieldTx.ts) | `connect()`, `disconnect()`, `renewReadSession()` and the authenticated client |
-| [client.ts](src/client.ts) | Account, balance, deposit, estimate, open, close and reshield calls |
-| [connection.ts](src/connection.ts) | Communication with the hosted ShieldTX window |
-| [schema.ts](src/schema.ts), [crypto.ts](src/crypto.ts) | Payload validation and canonical transaction encoding |
+| [`@shieldtx/sdk/react`](vendor/shieldtx-sdk/src/react.ts) | `useShieldTx()`: `connect()`, `disconnect()`, `renewReadSession()` and the authenticated client |
+| [`@shieldtx/sdk`](vendor/shieldtx-sdk/src/client.ts) | Account, balance, deposit, estimate, open, close, action and reshield calls; payload validation and canonical encoding |
 
-Use `useShieldTx()` inside your existing `PrivyProvider`. Call connection,
+Use `useShieldTx()` inside your existing `PrivyProvider`, passing `usePrivy()`'s `getAccessToken` and `user?.id`. Call connection,
 session renewal and trade opening from user actions; the example polls balances
 and account state automatically. Initial wallet setup happens during connection.
 
 Run `bun test` and `bun run typecheck` to check the example.
+
+`vendor/shieldtx-sdk` is a copy of Nightshade's `packages/shieldtx-sdk`, so the app
+builds where only this repo is cloned. After changing the SDK, run
+`scripts/sync-sdk.sh` and `bun install`, then commit both.

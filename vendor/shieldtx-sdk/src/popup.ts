@@ -1,15 +1,10 @@
 import { z } from "zod";
-import { acceptedSchema, orderSchema } from "./schema";
+import { operationSchema, type Operation } from "./operation";
+import { acceptedSchema, readTokenSchema, unshieldResultSchema } from "./schema";
 
-// Only these operations can cross the partner/ShieldTX window boundary.
+export { operationSchema, type Operation };
 
-export const operationSchema = z.discriminatedUnion("operation", [
-  z.object({ operation: z.literal("connect") }).strict(),
-  z.object({ operation: z.literal("balance"), accountId: z.uuid() }).strict(),
-  z.object({ operation: z.literal("open"), accountId: z.uuid(), order: orderSchema }).strict(),
-]);
-
-export type Operation = z.infer<typeof operationSchema>;
+// Only these messages cross the partner/ShieldTX window boundary.
 
 export const requestSchema = z
   .object({ type: z.literal("shieldtx:init"), requestId: z.uuid(), request: operationSchema })
@@ -39,8 +34,10 @@ export const failureSchema = z
   })
   .strict();
 
+// Host side: the partner page.
+
 /** Open from a user action; only the expected window and origin may complete the request. */
-export function openShieldTxWindow(options: {
+export function openShieldTx(options: {
   origin: string;
   request: Operation;
   getAccessToken: () => Promise<string | null>;
@@ -97,7 +94,7 @@ export function openShieldTxWindow(options: {
                 throw new Error("Sign in again before connecting");
               popup.postMessage({ type: "shieldtx:authorize", requestId, token }, origin);
             })
-            .catch(() => finish(new Error("Could not authorize the current Stratium session")))
+            .catch(() => finish(new Error("Could not authorize the current partner session")))
             .finally(() => {
               handingOff = false;
             });
@@ -111,15 +108,25 @@ export function openShieldTxWindow(options: {
       }
       const complete = completeSchema.safeParse(event.data);
       if (!initialized || !complete.success || complete.data.requestId !== requestId) return;
+      const value = complete.data.result;
+      const operation = options.request.operation;
       const result =
-        options.request.operation === "connect"
-          ? z.null().safeParse(complete.data.result)
-          : options.request.operation === "balance"
+        operation === "connect"
+          ? z.null().safeParse(value)
+          : operation === "balance"
             ? z
                 .string()
                 .regex(/^\d+(?:\.\d+)?$/)
-                .safeParse(complete.data.result)
-            : acceptedSchema.safeParse(complete.data.result);
+                .safeParse(value)
+            : operation === "open"
+              ? acceptedSchema.safeParse(value)
+              : operation === "unshield"
+                ? unshieldResultSchema.safeParse(value)
+                : operation === "setup"
+                  ? z.object({ walletPairs: z.int() }).safeParse(value)
+                  : operation === "recover"
+                    ? z.object({ tradeIds: z.array(z.uuid()) }).safeParse(value)
+                    : readTokenSchema.safeParse(value);
       if (!result.success) {
         finish(new Error("Invalid ShieldTX response"));
         return;
@@ -138,4 +145,89 @@ export function openShieldTxWindow(options: {
     options.signal.addEventListener("abort", abort, { once: true });
     window.addEventListener("message", receive);
   });
+}
+
+// Popup side: the ShieldTX auth app.
+
+const failureMessage = (error: unknown) => (error instanceof Error && error.message ? error.message : "ShieldTX operation failed").slice(0, 300);
+
+/**
+ * Serve the one request this popup was opened for. `onRequest` shows it to the
+ * user; nothing runs until the user approves, and `connect` then asks the
+ * partner page for its requester token.
+ */
+export function serveShieldTx(options: { partnerOrigin: string; onRequest: (operation: Operation) => void }) {
+  const parent: Window | null = window.opener;
+  const requestId = z.uuid().safeParse(new URLSearchParams(window.location.search).get("requestId"));
+  if (!parent || !requestId.success) throw new Error("Open ShieldTX from the partner app");
+  if (new URL(options.partnerOrigin).origin !== options.partnerOrigin) throw new Error("Configure an exact partner origin");
+  const id = requestId.data;
+  const origin = options.partnerOrigin;
+  let request: Operation | null = null;
+  let running = false;
+  let settled = false;
+  let tokenWaiter: ((token: string) => void) | null = null;
+  const send = (type: string, fields: object = {}) => parent.postMessage({ type, requestId: id, ...fields }, origin);
+
+  // Check origin, window identity and the request ID before accepting any message.
+  const receive = (event: MessageEvent<unknown>) => {
+    if (event.origin !== origin || event.source !== parent) return;
+    const init = requestSchema.safeParse(event.data);
+    if (init.success && init.data.requestId === id) {
+      if (!request) {
+        request = init.data.request;
+        options.onRequest(request);
+      }
+      return;
+    }
+    const authorization = tokenSchema.safeParse(event.data);
+    if (authorization.success && authorization.data.requestId === id && tokenWaiter) {
+      const resolve = tokenWaiter;
+      tokenWaiter = null;
+      resolve(authorization.data.token);
+    }
+  };
+  const announce = () => {
+    if (!request) send("shieldtx:ready");
+  };
+  announce();
+  const timer = setInterval(announce, 500);
+  window.addEventListener("message", receive);
+
+  return {
+    /** Run the request after the user approves it; the result or a bounded error goes to the partner page. */
+    async approve(handler: (operation: Operation, requesterToken?: string) => Promise<unknown>) {
+      if (!request || running || settled) throw new Error("No pending ShieldTX request");
+      running = true;
+      try {
+        // The requester token stays in this call, never in state or storage.
+        const token =
+          request.operation === "connect"
+            ? await new Promise<string>((resolve) => {
+                tokenWaiter = resolve;
+                send("shieldtx:token-request");
+              })
+            : undefined;
+        const result = await handler(request, token);
+        settled = true;
+        send("shieldtx:complete", { result });
+        return result;
+      } catch (error) {
+        settled = true;
+        send("shieldtx:error", { message: failureMessage(error) });
+        throw error;
+      } finally {
+        running = false;
+      }
+    },
+    /** Tell the partner page the user cancelled or the session changed. */
+    cancel(message = "ShieldTX approval cancelled") {
+      settled = true;
+      send("shieldtx:error", { message: failureMessage(new Error(message)) });
+    },
+    stop() {
+      clearInterval(timer);
+      window.removeEventListener("message", receive);
+    },
+  };
 }

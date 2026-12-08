@@ -46,6 +46,24 @@ export function noteCommitment(note: Note): number[] {
   );
 }
 
+/** The unshield's Vault leaf, as the coordinator reports it in withdrawal `id`. */
+export function withdrawalId(
+  asset: Uint8Array,
+  amount: bigint,
+  nullifiers: number[][] | Uint8Array[],
+  recipient: Uint8Array,
+): `0x${string}` {
+  return keccak256(
+    concat(
+      utf8("nightshade_unshield_signature_v1"),
+      asset,
+      uint(amount, 32),
+      ...nullifiers.map((n) => Uint8Array.from(n)),
+      recipient,
+    ),
+  );
+}
+
 export type Intent = {
   escrowed_amount: string;
   solver: { bytes: number[] };
@@ -78,4 +96,16 @@ export function intentHash(inputs: number[][], intent: Intent): Uint8Array {
     Uint8Array.from(r.expected_sender),
     uint(BigInt(intent.timeout_blocks), 8),
   );
+}
+
+/** Nightshade nullifier of a note: what an unshield spends, and part of its claim leaf. */
+export function noteNullifier(note: Note): number[] {
+  return Array.from(hash(utf8("nightshade_note_nullifier_v1"), Uint8Array.from(noteCommitment(note)), Uint8Array.from(note.nonce)));
+}
+
+/** Bytes the root signs for `TransactionPayload::Unshield` (bincode variant 1). */
+export function unshieldHash(inputs: number[][], recipient: Uint8Array, amount: bigint): Uint8Array {
+  if (recipient.length !== 20) throw new Error("Unshield recipient must be 20 bytes");
+  return hash(utf8("nightshade_transaction_unshield_v1"), ...inputs.map(x => Uint8Array.from(x)),
+    uint(1n, 4), recipient, u256(amount));
 }

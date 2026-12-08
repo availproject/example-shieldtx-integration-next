@@ -6,7 +6,7 @@ import { App } from "./App";
 const appId = process.env.NEXT_PUBLIC_PRIVY_APP_ID?.trim();
 
 /** Use your existing partner Privy app; ShieldTX handles its own login on its hosted page. */
-export function ShieldTxApp() {
+export function ShieldTxApp({ userOwned = false }: { userOwned?: boolean }) {
   return appId ? (
     <PrivyProvider
       appId={appId}
@@ -18,7 +18,7 @@ export function ShieldTxApp() {
         embeddedWallets: { ethereum: { createOnLogin: "all-users" } },
       }}
     >
-      <App />
+      <App userOwned={userOwned} />
     </PrivyProvider>
   ) : (
     <main className="configuration">

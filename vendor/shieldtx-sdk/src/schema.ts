@@ -20,14 +20,14 @@ export const builderSchema = z
 // Validate coordinator responses before the UI uses addresses or account state.
 
 export const configSchema = z.object({
-  appId: z.string(),
+  appId: z.string().optional(),
   isTestnet: z.boolean(),
   vault: address,
   usdc: address,
   chainId: z.number().int(),
   solverPublicKey: hex32,
   solverAddress: address,
-  builder: builderSchema,
+  builder: builderSchema.optional(),
   executionEnabled: z.boolean().default(false),
   provisioning: z.enum(["split-control", "server-managed"]).optional(),
   providerAppId: z.string().nullable().optional(),
@@ -38,13 +38,18 @@ export const configSchema = z.object({
 
 export type Config = z.infer<typeof configSchema>;
 
+// Relay wallets are Solana, so their address is base58.
+const solanaAddress = z.string().regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/);
+
 export const walletSchema = z.object({
-  address,
+  address: z.union([address, solanaAddress]),
   status: z.string(),
   phase: z.string().nullable(),
   relay: z.boolean(),
   nsPublicKey: hex32.nullable(),
   revocationState: z.string(),
+  policyId: z.string().nullable().optional(),
+  tradeId: z.uuid().nullable().optional(),
 });
 
 export const tradeSchema = z.object({
@@ -55,7 +60,10 @@ export const tradeSchema = z.object({
   pair: z.string(),
   direction: z.string(),
   leverage: z.number(),
+  isCross: z.boolean().optional(),
   sizeUsd: z.string(),
+  // Gtc or Alo for a limit entry; null for a market entry.
+  tif: z.string().nullable().optional(),
   entryPx: z.string().nullable(),
   feeTotal: z.string(),
   realizedPnl: z.string().nullable(),
@@ -73,7 +81,7 @@ export const snapshotSchema = z.object({
     .optional(),
   wallets: z.array(walletSchema),
   trades: z.array(tradeSchema),
-  builder: builderSchema,
+  builder: builderSchema.optional(),
   nsRoot: hex32.nullable().optional(),
   setupReady: z.boolean().default(false),
   walletPairsCreated: z.number().int().nonnegative().optional(),
@@ -91,12 +99,37 @@ export const orderSchema = z
     direction: z.enum(["long", "short"]),
     marginUsdc: positive,
     leverage: z.number().int().min(1).max(100),
-    tpPx: positive,
-    slPx: positive,
+    /** Entry limit price: a resting Gtc entry; omit for a market entry. */
+    limitPx: positive.optional(),
+    /** Cross margin; omit (or false) for isolated. */
+    isCross: z.boolean().optional(),
+    /** Optional take-profit and stop-loss triggers. */
+    tpPx: positive.optional(),
+    slPx: positive.optional(),
   })
   .strict();
 
 export type Order = z.infer<typeof orderSchema>;
+
+// An open position's TP/SL move (one leg, or both in one batchSetTpsl) or cancel,
+// its new leverage (margin mode is kept), or a Hyperliquid noop that only uses up a nonce.
+// A cancelled TP or SL cannot be placed again. setEntryPx moves a resting limit
+// entry's price (size and tif kept) until any of it fills.
+const tpsl = z.enum(["tp", "sl"]);
+export const positionActionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("setTpsl"), tpsl, triggerPx: positive }).strict(),
+  z.object({
+    action: z.literal("batchSetTpsl"),
+    legs: z.array(z.object({ tpsl, triggerPx: positive }).strict()).min(1).max(2)
+      .refine((legs) => new Set(legs.map((leg) => leg.tpsl)).size === legs.length, "each of tp and sl at most once"),
+  }).strict(),
+  z.object({ action: z.literal("cancelTpsl"), tpsl }).strict(),
+  z.object({ action: z.literal("updateLeverage"), leverage: z.number().int().min(1).max(100) }).strict(),
+  z.object({ action: z.literal("noop") }).strict(),
+  z.object({ action: z.literal("setEntryPx"), limitPx: positive }).strict(),
+]);
+
+export type PositionAction = z.infer<typeof positionActionSchema>;
 
 // Setup accepts a fixed root, batch ID and count; policies stay on the backend.
 
@@ -123,3 +156,40 @@ export const noteSchema = z.object({
 });
 
 export type Note = z.infer<typeof noteSchema>;
+
+// Withdrawals: the ShieldTX page signs the unshield; the open withdrawal routes report progress.
+
+const micro = z.string().regex(/^\d+$/);
+
+export const unshieldRequestSchema = z
+  .object({ amountUsdc: positive, recipient: address })
+  .strict();
+
+export const unshieldResultSchema = z.object({
+  id: hex32,
+  amount: micro,
+  recipient: address,
+  readToken: hex32,
+});
+
+export const readTokenSchema = z.object({ readToken: hex32 });
+
+export const withdrawalSchema = z.object({
+  id: hex32,
+  phase: z.enum(["enqueued", "proved", "claimable", "claimed"]),
+  asset: address,
+  amount: micro,
+  recipient: address,
+  nullifiers: z.array(hex32).min(1),
+  batchNumber: z.number().int().nonnegative().nullable(),
+  indexInBatch: z.number().int().nonnegative().nullable(),
+});
+
+export type Withdrawal = z.infer<typeof withdrawalSchema>;
+
+export const proofSchema = z.object({
+  leaf: hex32,
+  index: z.number().int().nonnegative(),
+  proof: z.array(hex32).max(64),
+  root: hex32,
+});

@@ -41,6 +41,10 @@
     {
       "name": "Hosted signing",
       "description": "Low-level operations used by the hosted ShieldTX signing window."
+    },
+    {
+      "name": "Withdrawals",
+      "description": "Partner-agnostic unshield relay and claim data. Each call needs a partner or ShieldTX Privy access token and spends that user's budget; the sequencer verifies every signature and read token. Served under /api/withdrawals, not /api/shieldtx."
     }
   ],
   "security": [
@@ -386,7 +390,7 @@
         }
       }
     },
-    "/setup": {
+    "/_dangerous/setup": {
       "post": {
         "operationId": "setupAccount",
         "summary": "Prepare trading wallets",
@@ -840,7 +844,7 @@
         "tags": [
           "Trading"
         ],
-        "description": "Closes the full position for a trade owned by the caller. An eligible funded trade that has not entered may instead be cancelled. Partial closes and client-supplied wallet, pair or size overrides are not accepted. nsOwnerAccount must equal the linked root. Reuse clientOrderId when retrying. HTTP 202 is acceptance; replay true indicates an already accepted close or cancellation. Close and return access remain available after disconnect for accepted trades.",
+        "description": "Closes the full position for a trade owned by the caller. An eligible funded trade that has not entered, or one whose limit entry is still resting, may instead be cancelled. Partial closes and client-supplied wallet, pair or size overrides are not accepted. nsOwnerAccount must equal the linked root. Reuse clientOrderId when retrying. HTTP 202 is acceptance; replay true indicates an already accepted close or cancellation. Close and return access remain available after disconnect for accepted trades.",
         "responses": {
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -898,6 +902,85 @@
                 "tradeId": "10000000-0000-4000-8000-000000000002",
                 "clientOrderId": "10000000-0000-4000-8000-000000000001",
                 "nsOwnerAccount": "0x1111111111111111111111111111111111111111111111111111111111111111"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/action": {
+      "post": {
+        "operationId": "positionAction",
+        "summary": "Move or cancel an open position's TP/SL (one or both), set its leverage, send a noop, or move a resting limit entry's price",
+        "tags": [
+          "Trading"
+        ],
+        "description": "Applies one action to an open trade owned by the caller and answers once Hyperliquid accepts it. 409 TRADE_NOT_OPEN: the trade has no open position. 409 ENTRY_NOT_RESTING (setEntryPx): the trade has no resting limit entry. 409 ENTRY_PARTIALLY_FILLED (setEntryPx): part of the entry already filled, so it can no longer move. 409 INSUFFICIENT_MARGIN (setEntryPx): the entry at the new price needs more margin than the account has; nothing was sent. 409 ENTRY_CANCELLED (setEntryPx): Hyperliquid cancelled the entry and refused its replacement; the trade is being cancelled and its funds returned. 409 TPSL_NOT_RESTING: the TP or SL already fired or was cancelled. 409 HL_REJECTED: Hyperliquid refused the action; the message carries its reason. Retrying is safe: moving to the same price or setting the same leverage again has the same result.",
+        "responses": {
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/Internal"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
+          },
+          "default": {
+            "$ref": "#/components/responses/UnexpectedHttpError"
+          },
+          "200": {
+            "description": "Hyperliquid accepted the action.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "tradeId"
+                  ],
+                  "properties": {
+                    "tradeId": {
+                      "$ref": "#/components/schemas/NonzeroUuid"
+                    }
+                  }
+                },
+                "example": {
+                  "tradeId": "10000000-0000-4000-8000-000000000002"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PositionActionRequest"
+              },
+              "example": {
+                "tradeId": "10000000-0000-4000-8000-000000000002",
+                "action": "setTpsl",
+                "tpsl": "tp",
+                "triggerPx": "4300"
               }
             }
           }
@@ -1119,6 +1202,202 @@
             "ShieldTxAccountId": []
           }
         ]
+      }
+    },
+    "/unshield": {
+      "servers": [
+        {
+          "url": "{coordinatorOrigin}/api/withdrawals",
+          "description": "Partner-agnostic withdrawal routes on the coordinator origin.",
+          "variables": {
+            "coordinatorOrigin": {
+              "default": "https://coordinator.example.com",
+              "description": "Coordinator origin including scheme and optional port, without a trailing slash."
+            }
+          }
+        }
+      ],
+      "post": {
+        "operationId": "requestUnshield",
+        "summary": "Relay an owner-signed unshield",
+        "tags": [
+          "Withdrawals"
+        ],
+        "security": [{ "PartnerAccessToken": [] }, { "ShieldTxAccessToken": [] }],
+        "description": "Burns the input notes and queues an L1 withdrawal of `amount` to `l1_recipient`; any remainder stays shielded as a change note. Sent to the sequencer once and never retried. HTTP 502 UNSHIELD_UNCONFIRMED is ambiguous: check history before signing again (resending the same body is harmless). The withdrawal becomes claimable after the next proven batch, typically up to about two hours.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnshieldRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnshieldAccepted"
+                },
+                "example": {
+                  "accepted": true
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/UnexpectedHttpError"
+          }
+        }
+      }
+    },
+    "/history": {
+      "servers": [
+        {
+          "url": "{coordinatorOrigin}/api/withdrawals",
+          "description": "Partner-agnostic withdrawal routes on the coordinator origin.",
+          "variables": {
+            "coordinatorOrigin": {
+              "default": "https://coordinator.example.com",
+              "description": "Coordinator origin including scheme and optional port, without a trailing slash."
+            }
+          }
+        }
+      ],
+      "post": {
+        "operationId": "getWithdrawalHistory",
+        "summary": "Page an owner's withdrawals",
+        "tags": [
+          "Withdrawals"
+        ],
+        "security": [{ "PartnerAccessToken": [] }, { "ShieldTxAccessToken": [] }],
+        "description": "Returns one page (up to 10) of the owner's unshields, oldest first; an empty page ends the list. Advance startingIndex by the number of records received. HTTP 409 READ_TOKEN_REJECTED means the read token expired and must be signed again. Rate-limited per owner.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawalHistoryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalHistory"
+                }
+              }
+            }
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/UnexpectedHttpError"
+          }
+        }
+      }
+    },
+    "/proof": {
+      "servers": [
+        {
+          "url": "{coordinatorOrigin}/api/withdrawals",
+          "description": "Partner-agnostic withdrawal routes on the coordinator origin.",
+          "variables": {
+            "coordinatorOrigin": {
+              "default": "https://coordinator.example.com",
+              "description": "Coordinator origin including scheme and optional port, without a trailing slash."
+            }
+          }
+        }
+      ],
+      "get": {
+        "operationId": "getWithdrawalProof",
+        "summary": "Get the Vault claim proof",
+        "tags": [
+          "Withdrawals"
+        ],
+        "security": [{ "PartnerAccessToken": [] }, { "ShieldTxAccessToken": [] }],
+        "description": "Inclusion proof for a claimable withdrawal. Check that `leaf` equals the withdrawal id, then call Vault.unshield((asset, amount, nullifiers, recipient), batchNumber, index, proof) from any Arbitrum wallet; funds go to the recipient.",
+        "parameters": [
+          {
+            "name": "batchNumber",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "indexInBatch",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WithdrawalProof"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "$ref": "#/components/responses/BadGateway"
+          },
+          "503": {
+            "$ref": "#/components/responses/Unavailable"
+          },
+          "default": {
+            "$ref": "#/components/responses/UnexpectedHttpError"
+          }
+        }
       }
     }
   },
@@ -1525,6 +1804,25 @@
           },
           "leverage": {
             "type": "integer"
+          },
+          "isCross": {
+            "type": "boolean",
+            "description": "Cross margin; false is isolated."
+          },
+          "tif": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Gtc",
+                  "Alo"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time in force of a limit entry; null for a market entry. A trade at stage entry_submitted with a tif has a resting limit entry that setEntryPx can move."
           },
           "entryPx": {
             "anyOf": [
@@ -1935,6 +2233,14 @@
             "$ref": "#/components/schemas/PositiveDecimal",
             "description": "Position notional in USD, not margin. Must be covered by the signed funding amount and leverage."
           },
+          "limitPx": {
+            "$ref": "#/components/schemas/PositiveDecimal",
+            "description": "Optional entry limit price. Present: the entry is a resting Gtc order at this price, opened once fully filled. Absent: a market entry."
+          },
+          "isCross": {
+            "type": "boolean",
+            "description": "Optional. true: cross margin (the wallet's whole balance backs the position). Absent or false: isolated. Rejected for isolated-only markets."
+          },
           "tpPx": {
             "$ref": "#/components/schemas/PositiveDecimal"
           },
@@ -1961,8 +2267,6 @@
           "direction",
           "leverage",
           "sizeUsd",
-          "tpPx",
-          "slPx",
           "nsOwnerAccount",
           "sequencerReadAuthTokenHex",
           "sequencerSignedIntent"
@@ -2414,6 +2718,359 @@
           }
         ],
         "description": "The sequencer JSON-RPC response, including JSON-RPC errors under HTTP 200. A getLimits result is SequencerLimits; getChallenge and getAuthToken return Bytes32; getUnspentNotes returns Note[]."
+      },
+      "UnshieldRequest": {
+        "type": "object",
+        "description": "A SignedTransaction whose payload is Unshield, signed by the owner of every input note. The ShieldTX window builds and signs it.",
+        "properties": {
+          "input_commitments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bytes32"
+            },
+            "minItems": 1,
+            "maxItems": 256
+          },
+          "payload": {
+            "type": "object",
+            "properties": {
+              "Unshield": {
+                "type": "object",
+                "properties": {
+                  "l1_recipient": {
+                    "$ref": "#/components/schemas/Bytes20"
+                  },
+                  "amount": {
+                    "$ref": "#/components/schemas/U256Quantity"
+                  }
+                },
+                "required": [
+                  "l1_recipient",
+                  "amount"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "Unshield"
+            ],
+            "additionalProperties": false
+          },
+          "signature": {
+            "$ref": "#/components/schemas/Signature"
+          }
+        },
+        "required": [
+          "input_commitments",
+          "payload",
+          "signature"
+        ],
+        "additionalProperties": false
+      },
+      "UnshieldAccepted": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "const": true
+          }
+        },
+        "required": [
+          "accepted"
+        ],
+        "additionalProperties": false
+      },
+      "WithdrawalHistoryRequest": {
+        "type": "object",
+        "properties": {
+          "publicKey": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "authToken": {
+            "$ref": "#/components/schemas/Hex32",
+            "description": "Sequencer read token from getChallenge/getAuthToken signed by publicKey."
+          },
+          "startingIndex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000,
+            "default": 0
+          }
+        },
+        "required": [
+          "publicKey",
+          "authToken"
+        ],
+        "additionalProperties": false
+      },
+      "Withdrawal": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Hex32",
+            "description": "Vault leaf hash of the unshield; stable identifier and the value Vault.processedUnshields is keyed by."
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "enqueued",
+              "proved",
+              "claimable",
+              "claimed"
+            ]
+          },
+          "asset": {
+            "$ref": "#/components/schemas/EvmAddress"
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^[0-9]+$",
+            "description": "Base units (micro-USDC for USDC)."
+          },
+          "recipient": {
+            "$ref": "#/components/schemas/EvmAddress"
+          },
+          "nullifiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hex32"
+            },
+            "minItems": 1
+          },
+          "batchNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "indexInBatch": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id",
+          "phase",
+          "asset",
+          "amount",
+          "recipient",
+          "nullifiers",
+          "batchNumber",
+          "indexInBatch"
+        ],
+        "additionalProperties": false
+      },
+      "WithdrawalHistory": {
+        "type": "object",
+        "properties": {
+          "withdrawals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Withdrawal"
+            }
+          }
+        },
+        "required": [
+          "withdrawals"
+        ],
+        "additionalProperties": false
+      },
+      "WithdrawalProof": {
+        "type": "object",
+        "properties": {
+          "leaf": {
+            "$ref": "#/components/schemas/Hex32"
+          },
+          "index": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "proof": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hex32"
+            }
+          },
+          "root": {
+            "$ref": "#/components/schemas/Hex32"
+          }
+        },
+        "required": [
+          "leaf",
+          "index",
+          "proof",
+          "root"
+        ],
+        "additionalProperties": false
+      },
+      "PositionActionRequest": {
+        "description": "One action on a trade, selected by action. TP and SL keep their order identity: setTpsl moves the resting order, and a cancelled TP or SL cannot be placed again. setEntryPx applies to a resting limit entry (stage entry_submitted); every other action needs an open position.",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tradeId",
+              "action",
+              "tpsl",
+              "triggerPx"
+            ],
+            "properties": {
+              "tradeId": {
+                "$ref": "#/components/schemas/NonzeroUuid"
+              },
+              "action": {
+                "const": "setTpsl"
+              },
+              "tpsl": {
+                "type": "string",
+                "enum": [
+                  "tp",
+                  "sl"
+                ]
+              },
+              "triggerPx": {
+                "$ref": "#/components/schemas/PositiveDecimal",
+                "description": "New trigger price; the order keeps its size."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tradeId",
+              "action",
+              "legs"
+            ],
+            "properties": {
+              "tradeId": {
+                "$ref": "#/components/schemas/NonzeroUuid"
+              },
+              "action": {
+                "const": "batchSetTpsl"
+              },
+              "legs": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 2,
+                "description": "Moves for tp and/or sl (each at most once), sent as one signed Hyperliquid batchModify. Each move is applied independently: on HL_REJECTED the other leg may still have moved.",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "tpsl",
+                    "triggerPx"
+                  ],
+                  "properties": {
+                    "tpsl": {
+                      "type": "string",
+                      "enum": [
+                        "tp",
+                        "sl"
+                      ]
+                    },
+                    "triggerPx": {
+                      "$ref": "#/components/schemas/PositiveDecimal",
+                      "description": "New trigger price; the order keeps its size."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tradeId",
+              "action",
+              "tpsl"
+            ],
+            "properties": {
+              "tradeId": {
+                "$ref": "#/components/schemas/NonzeroUuid"
+              },
+              "action": {
+                "const": "cancelTpsl"
+              },
+              "tpsl": {
+                "type": "string",
+                "enum": [
+                  "tp",
+                  "sl"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "tradeId",
+              "action",
+              "leverage"
+            ],
+            "properties": {
+              "tradeId": {
+                "$ref": "#/components/schemas/NonzeroUuid"
+              },
+              "action": {
+                "const": "updateLeverage"
+              },
+              "leverage": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "New leverage; the trade's margin mode is kept."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Signs and submits a Hyperliquid noop: it changes nothing on the position and only uses up a nonce.",
+            "required": [
+              "tradeId",
+              "action"
+            ],
+            "properties": {
+              "tradeId": {
+                "$ref": "#/components/schemas/NonzeroUuid"
+              },
+              "action": {
+                "const": "noop"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Moves a resting limit entry to a new limit price as one signed Hyperliquid modify. The entry keeps its client order id, size and time in force. Refused once any of the entry has filled.",
+            "required": [
+              "tradeId",
+              "action",
+              "limitPx"
+            ],
+            "properties": {
+              "tradeId": {
+                "$ref": "#/components/schemas/NonzeroUuid"
+              },
+              "action": {
+                "const": "setEntryPx"
+              },
+              "limitPx": {
+                "$ref": "#/components/schemas/PositiveDecimal",
+                "description": "New limit price, rounded to the market's tick so a buy never pays more and a sell never receives less."
+              }
+            }
+          }
+        ],
+        "discriminator": {
+          "propertyName": "action"
+        }
       }
     },
     "responses": {
