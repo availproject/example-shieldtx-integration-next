@@ -1,6 +1,6 @@
 {
   "name": "@shieldtx/sdk",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "ShieldTX browser client: shielded balance, trading, deposits and withdrawals, user-owned wallets and the popup protocol",
