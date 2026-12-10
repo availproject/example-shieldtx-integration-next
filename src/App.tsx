@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePrivy, useWallets } from "@privy-io/react-auth";
 import bs58 from "bs58";
-import { raw, ShieldTxApiError, type Config, type Order, type Snapshot, type Withdrawal } from "@shieldtx/sdk";
-import { useShieldTx } from "@shieldtx/sdk/react";
+import { raw, ShieldTxApiError, type Config, type Order, type Snapshot, type Withdrawal } from "@avail-project/shieldtx-sdk";
+import { useShieldTx } from "@avail-project/shieldtx-sdk/react";
 import { formatUnits } from "viem";
 
 // The coordinator root; older env files configure the partner API path.
