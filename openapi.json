@@ -390,7 +390,7 @@
         }
       }
     },
-    "/_dangerous/setup": {
+    "/_managed/setup": {
       "post": {
         "operationId": "setupAccount",
         "summary": "Prepare trading wallets",
