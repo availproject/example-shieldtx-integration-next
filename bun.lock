@@ -5,7 +5,7 @@
     "": {
       "name": "stratium-shieldtx-poc",
       "dependencies": {
-        "@avail-project/shieldtx-sdk": "0.1.2",
+        "@avail-project/shieldtx-sdk": "0.1.3",
         "@noble/curves": "2.4.0",
         "@privy-io/react-auth": "3.50.0",
         "@solana-program/memo": "^0.14.1",
@@ -31,7 +31,7 @@
   "packages": {
     "@adraffy/ens-normalize": ["@adraffy/ens-normalize@1.11.1", "", {}, "sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ=="],
 
-    "@avail-project/shieldtx-sdk": ["@avail-project/shieldtx-sdk@0.1.2", "", { "dependencies": { "@noble/curves": "2.4.0", "bs58": "6.0.0", "viem": "2.58.10", "zod": "4.6.7" }, "peerDependencies": { "react": "^19" }, "optionalPeers": ["react"] }, "sha512-7/E+PwrWndEYAit/UPXAMTdvz36JVOdl59quezBZenxZdyVjnoOZS0AIAM8QSCa2RIwIiDPWCz3lrthNtHMcEw=="],
+    "@avail-project/shieldtx-sdk": ["@avail-project/shieldtx-sdk@0.1.3", "", { "dependencies": { "@noble/curves": "2.4.0", "bs58": "6.0.0", "viem": "2.58.10", "zod": "4.6.7" }, "peerDependencies": { "react": "^19" }, "optionalPeers": ["react"] }, "sha512-3lBy7blkYS6BUauMSrZRLgWosOVulw+dWvU4qJHTW2JSp9BeY00ZA1Hd2/BGMt1S81p8X6vBDOF4rlKQuoyW9Q=="],
 
     "@babel/runtime": ["@babel/runtime@8.0.7", "", {}, "sha512-k0hagDDq/6w4v+0Sp4wFvIz/yswH5O7Va6aRTnD7N62Tnborp4X+YB+H3XUcWVSR4aE47WPEXiIIZchBs0GmYg=="],
 
