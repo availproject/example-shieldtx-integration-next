@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { MarketPicker } from "./MarketPicker";
+import type { MarketDetail } from "./markets";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { usePrivy, useWallets } from "@privy-io/react-auth";
 import bs58 from "bs58";
 import { raw, ShieldTxApiError, type Config, type Order, type Snapshot, type Withdrawal } from "@avail-project/shieldtx-sdk";
@@ -107,6 +109,17 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
     marginUsdc: "5",
     leverage: 2,
   });
+
+  const [market, setMarket] = useState<MarketDetail>();
+  const selectMarket = useCallback((pair: string, detail?: MarketDetail) => {
+    setMarket(detail);
+    // Prices and margin modes belong to one market. Never carry them to another.
+    setOrder(previous => ({
+      pair, marginUsdc: previous.marginUsdc, direction: previous.direction,
+      leverage: Math.min(previous.leverage, detail?.maxLeverage ?? 100),
+    }));
+  }, []);
+  const marketReady = !!order.pair && (!order.pair.includes(":") || market?.pair === order.pair);
 
   // Refresh once after an action; ignore results if the user changed while it was running.
   async function refresh() {
@@ -227,7 +240,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
 
   // Update the funding estimate as the order form changes; this does not sign or submit.
   useEffect(() => {
-    if (!client) return;
+    if (!client || !order.pair) { setEstimate("—"); return; }
     let cancelled = false;
     void client
       .estimate({ ...order, clientOrderId: crypto.randomUUID() })
@@ -421,12 +434,12 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
           <section>
             <div className="section-heading">
               <h2>02 / Open a shielded position</h2>
-              <span>Isolated · IOC · TP/SL optional</span>
+              <span>Market or limit · TP/SL optional</span>
             </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!client) return;
+                if (!client || !marketReady) return;
                 void run(async () => {
                   // Preserve this order ID after an error so Retry cannot create a second trade.
                   pending.current ??= { ...order, clientOrderId: crypto.randomUUID() };
@@ -436,19 +449,15 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                 }, "Open accepted — follow its actual stage below");
               }}
             >
-              <fieldset disabled={!client || !config || busy || pending.current !== null}>
+              <MarketPicker pair={order.pair} onChange={selectMarket} disabled={busy || pending.current !== null} />
+              {market && <div className="quote" aria-live="polite">
+                <strong className="accent">{market.pair}</strong>
+                <span>Mark ${market.markPx}</span><span>Oracle ${market.oraclePx}</span>
+                <span>Asset #{market.assetId}</span><span>Max {market.maxLeverage}×</span>
+                {market.onlyIsolated && <span>Isolated only</span>}
+              </div>}
+              <fieldset disabled={!client || !config || busy || pending.current !== null || !marketReady}>
                 <div className="grid">
-                  <label>
-                    Market
-                    <select
-                      value={order.pair}
-                      onChange={(e) => setOrder({ ...order, pair: e.target.value })}
-                    >
-                      {["ETH-USD", "BTC-USD", "HYPE-USD"].map((p) => (
-                        <option key={p}>{p}</option>
-                      ))}
-                    </select>
-                  </label>
                   <label>
                     Direction
                     <select
@@ -475,7 +484,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                     <input
                       type="number"
                       min="1"
-                      max="100"
+                      max={Math.min(100, market?.maxLeverage ?? 100)}
                       value={order.leverage}
                       onChange={(e) => setOrder({ ...order, leverage: Number(e.target.value) })}
                       required
@@ -488,7 +497,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                       onChange={(e) => setOrder({ ...order, isCross: e.target.value === "cross" || undefined })}
                     >
                       <option value="isolated">Isolated</option>
-                      <option value="cross">Cross</option>
+                      <option disabled={market?.onlyIsolated === true} value="cross">Cross</option>
                     </select>
                   </label>
                   <label>
@@ -534,7 +543,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
               )}
               <button
                 className="primary"
-                disabled={!client || !connected || !config?.executionEnabled || busy || !available}
+                disabled={!client || !connected || !config?.executionEnabled || busy || !available || !marketReady}
                 type="submit"
               >
                 {busy
@@ -582,6 +591,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                       <tr key={t.tradeId}>
                         <td>
                           {t.pair} · {t.direction}
+                          {t.dexName && <small className="accent">HIP-3 · {t.dexName} · Asset #{t.assetId}</small>}
                           <small>
                             {t.sizeUsd} USD · {t.leverage}× {t.isCross ? "cross" : "isolated"} · {short(t.tradeId)}
                           </small>

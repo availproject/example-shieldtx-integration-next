@@ -1,0 +1,66 @@
+diff --git a/dist/schema.d.ts b/dist/schema.d.ts
+index adc8e0cbc754dac4cc6db61260276bb254176eb5..17431b2c12b29f723f74e6cbe371d10a4948c3eb 100644
+--- a/dist/schema.d.ts
++++ b/dist/schema.d.ts
+@@ -46,6 +46,8 @@ export declare const tradeSchema: z.ZodObject<{
+     stage: z.ZodString;
+     terminalStatus: z.ZodNullable<z.ZodString>;
+     pair: z.ZodString;
++    dexName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
++    assetId: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+     direction: z.ZodString;
+     leverage: z.ZodNumber;
+     isCross: z.ZodOptional<z.ZodBoolean>;
+@@ -86,6 +88,8 @@ export declare const snapshotSchema: z.ZodObject<{
+         stage: z.ZodString;
+         terminalStatus: z.ZodNullable<z.ZodString>;
+         pair: z.ZodString;
++        dexName: z.ZodOptional<z.ZodNullable<z.ZodString>>;
++        assetId: z.ZodOptional<z.ZodNullable<z.ZodNumber>>;
+         direction: z.ZodString;
+         leverage: z.ZodNumber;
+         isCross: z.ZodOptional<z.ZodBoolean>;
+diff --git a/dist/schema.js b/dist/schema.js
+index c23a5aff9d648448499dabda3493c91503e7a84c..f4aa30d6888d639a385331a4fe0fc0d61e00dd8c 100644
+--- a/dist/schema.js
++++ b/dist/schema.js
+@@ -45,6 +45,8 @@ export const tradeSchema = z.object({
+     stage: z.string(),
+     terminalStatus: z.string().nullable(),
+     pair: z.string(),
++    dexName: z.string().nullish(),
++    assetId: z.number().int().nonnegative().nullish(),
+     direction: z.string(),
+     leverage: z.number(),
+     isCross: z.boolean().optional(),
+@@ -77,7 +79,7 @@ export const snapshotSchema = z.object({
+ export const orderSchema = z
+     .object({
+     clientOrderId: z.uuid(),
+-    pair: z.string().regex(/^[A-Z0-9]+-USD$/),
++    pair: z.string().regex(/^(?:[A-Z0-9]+|[A-Za-z0-9_]+:[A-Za-z0-9_]+)-USD$/),
+     direction: z.enum(["long", "short"]),
+     marginUsdc: positive,
+     leverage: z.number().int().min(1).max(100),
+diff --git a/src/schema.ts b/src/schema.ts
+index d53e4c9c1a14039d6d852f00fddbcbef3b42b8cf..c48c337d1d2e49c319f351916d4cb274f957d10c 100644
+--- a/src/schema.ts
++++ b/src/schema.ts
+@@ -58,6 +58,8 @@ export const tradeSchema = z.object({
+   stage: z.string(),
+   terminalStatus: z.string().nullable(),
+   pair: z.string(),
++  dexName: z.string().nullish(),
++  assetId: z.number().int().nonnegative().nullish(),
+   direction: z.string(),
+   leverage: z.number(),
+   isCross: z.boolean().optional(),
+@@ -95,7 +97,7 @@ export type Snapshot = z.infer<typeof snapshotSchema>;
+ export const orderSchema = z
+   .object({
+     clientOrderId: z.uuid(),
+-    pair: z.string().regex(/^[A-Z0-9]+-USD$/),
++    pair: z.string().regex(/^(?:[A-Z0-9]+|[A-Za-z0-9_]+:[A-Za-z0-9_]+)-USD$/),
+     direction: z.enum(["long", "short"]),
+     marginUsdc: positive,
+     leverage: z.number().int().min(1).max(100),

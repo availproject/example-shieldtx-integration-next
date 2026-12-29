@@ -46,3 +46,19 @@ Run `bun test` and `bun run typecheck` to check the example.
 The SDK is the published npm package
 [`@avail-project/shieldtx-sdk`](https://www.npmjs.com/package/@avail-project/shieldtx-sdk).
 To take a new release, raise its version in `package.json` and run `bun install`.
+
+## Test HIP-3
+
+Set `NEXT_PUBLIC_SHIELDTX_API_URL` to the same coordinator in Stratium and
+the ShieldTX approval app before building. Use Bun with the committed patch
+and lockfile in both apps until the published SDK accepts qualified pairs.
+The Next.js server must be able to reach the coordinator's public
+`/v1/markets` and `/v1/markets/{pair}` routes.
+
+In **Open a shielded position**, choose **HIP-3**, then a dex and market.
+Browsing does not sign or submit anything. Mark and oracle are snapshots
+from selection time. **Reload markets** clears the selection and reads again.
+The catalogue includes non-USDC markets, which the coordinator rejects before
+funding. Use a USDC dex on testnet with local agents enabled. Verify the
+full pair in the approval window, then check the dex, asset ID and stage in
+**Positions & operations**. Signing an open can spend funds.
