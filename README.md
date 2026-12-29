@@ -50,8 +50,8 @@ To take a new release, raise its version in `package.json` and run `bun install`
 ## Test HIP-3
 
 Set `NEXT_PUBLIC_SHIELDTX_API_URL` to the same coordinator in Stratium and
-the ShieldTX approval app before building. Use Bun with the committed patch
-and lockfile in both apps until the published SDK accepts qualified pairs.
+the ShieldTX approval app before building. Use the published ShieldTX SDK
+0.1.5 with the committed Bun lockfile in both apps.
 The Next.js server must be able to reach the coordinator's public
 `/v1/markets` and `/v1/markets/{pair}` routes.
 
