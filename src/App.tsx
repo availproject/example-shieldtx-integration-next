@@ -582,7 +582,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                     <tr>
                       <th>Position</th>
                       <th>Stage</th>
-                      <th>Fees / PnL</th>
+                      <th>Fees / realized PnL · USDC</th>
                       <th>Action</th>
                     </tr>
                   </thead>
@@ -591,6 +591,7 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                       <tr key={t.tradeId}>
                         <td>
                           {t.pair} · {t.direction}
+                          {t.filledSize != null && <small>Filled {t.filledSize} {t.pair.replace(/-USD$/, "")}</small>}
                           {t.dexName && <small className="accent">HIP-3 · {t.dexName} · Asset #{t.assetId}</small>}
                           <small>
                             {t.sizeUsd} USD · {t.leverage}× {t.isCross ? "cross" : "isolated"} · {short(t.tradeId)}
@@ -604,7 +605,11 @@ export function App({ userOwned = false }: { userOwned?: boolean }) {
                           </small>
                         </td>
                         <td>
-                          {t.feeTotal} / {t.realizedPnl ?? "—"}
+                          {t.filledSize != null && t.entryFee == null ? "Pending" : t.feeTotal} / {t.realizedPnl ?? "—"}
+                          {t.entryFee != null && <small>Entry {t.entryFee} · Close {t.closeFee ?? "—"}</small>}
+                          {t.shieldTxFee != null && <small>Includes ShieldTX {t.shieldTxFee}</small>}
+                          {t.fundingTotal != null && <small>Funding {t.fundingTotal}</small>}
+                          {t.notionalVolumeUsd != null && <small>Volume {t.notionalVolumeUsd} USD</small>}
                         </td>
                         <td>
                           {t.stage === "open" || t.stage === "funded" || t.stage === "entry_submitted" ? (
